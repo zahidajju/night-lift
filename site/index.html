@@ -109,11 +109,11 @@
       <div id="overlay"></div>
     </div>
     <div id="panel">
-      <div class="plate">HALVARD TOWER · CAR No. 2</div>
+      <div class="plate">HALVARD TOWER · ELEVATOR No. 2</div>
       <button id="closeBtn">CLOSE THE DOOR<small>[SPACE] or click the view</small></button>
       <div id="quota">BROUGHT DOWN <b id="qNum">0 / 4</b></div>
       <div id="choice"><button id="exitBtn">STEP OUT</button><button id="bBtn">B</button></div>
-      <div id="ridersBox"><b>IN THE CAR WITH YOU</b><div id="riders"></div></div>
+      <div id="ridersBox"><b>IN THE ELEVATOR WITH YOU</b><div id="riders"></div></div>
       <div id="memo"></div>
       <div id="fake">everyone is welcome. hold the door. bring them all down to B. — mgmt</div>
     </div>
@@ -175,11 +175,11 @@ function rulesFor(n) {
 }
 const PHONE = {
   1: () => ['This is Mr. Vell, building management.', `You brought ${lastRescued} of them down. Most operators don't come back for a second night.`, 'Whatever came up from under the tower doesn\'t use the stairs. It waits on the floors. It walks like us. Almost.', 'Tomorrow, the tower is taller. Read the memo.'],
-  2: () => ['Two nights.', 'Some of them have started to copy the people already in your car. They watch who you let in.', 'Tomorrow the roof won\'t be safe either. If something lands on it, you go quiet. Completely quiet.', 'And there is no B. We\'d prefer you didn\'t check.'],
+  2: () => ['Two nights.', 'Some of them have started to copy the people already in your elevator. They watch who you let in.', 'Tomorrow the roof won\'t be safe either. If something lands on it, you go quiet. Completely quiet.', 'And there is no B. We\'d prefer you didn\'t check.'],
   3: () => G.bVisits > 0
     ? ['You went down.', '...I can hear it on you. Whatever it gave you, don\'t spend it.', 'Some floors are gone now. Sealed. Nothing on them is ours.', 'Read the memo twice.']
     : ['Did you press B?', '...Don\'t answer that.', 'Some floors are gone now. Sealed. Nothing on them is ours.', 'Read the memo twice.'],
-  4: () => ['Tomorrow is the last night of your contract.', 'Something has started leaving notes in the car. Trust only the letterhead.', micOn ? 'And Operator. It knows what your voice sounds like now. Stay quiet.' : 'And Operator. It knows your name now. Stay quiet.', 'Get them down. Then walk out and don\'t look back.']
+  4: () => ['Tomorrow is the last night of your contract.', 'Something has started leaving notes in the elevator. Trust only the letterhead.', micOn ? 'And Operator. It knows what your voice sounds like now. Stay quiet.' : 'And Operator. It knows your name now. Stay quiet.', 'Get them down. Then walk out and don\'t look back.']
 };
 
 /* ---------- state ---------- */
@@ -190,7 +190,7 @@ function newNight() {
   return { phase: 'start', phaseT: 0, floor: N().floors + 1, door: 0, doorTarget: 0, theme: 'service', visitor: null, inside: null,
     riders: [], nerve: 3, autoClose: 3.2, descT: 0, descDur: 2, roof: null, face: null, noise: 0, noiseClick: 0,
     shake: 0, scare: 0, red: 0, dark: 0, screamCd: 0, lobbyT: 0, bT: 0, inB: false, ridersKey: '',
-    hbT: 0, pulse: 0, ambT: 4, danger: 0, slam: null, empty: null, letin: null, black: 0, lightsDead: 0 };
+    hbT: 0, pulse: 0, verdict: null, stamp: null, ambT: 4, danger: 0, slam: null, empty: null, letin: null, black: 0, lightsDead: 0 };
 }
 const N = () => NIGHTS[G.night];
 function save() { try { localStorage.setItem('nightlift2', JSON.stringify(G)); } catch (e) {} }
@@ -352,9 +352,9 @@ function closeDoor(auto) {
   S.doorTarget = 0; S.phase = 'closing'; sfx.door();
   const v = S.visitor;
   if (v && !v.boarded && !auto) {
-    if (v.human && !v.follower) { G.leftBehind++; say(v.z < 0.4 ? `${v.name} stops a few steps from the doors and watches them close.` : 'The doors close. Down the hallway, a person stands still and watches you go.', 'bad'); }
-    else if (v.human && v.follower) { say('You close the doors on them both. Something behind the person stands up very tall.', 'sys'); }
-    else { G.refused++; G.money += 5; say(v.z < 0.35 ? 'It is right at the doors as they meet. You hear it breathing on the other side.' : 'The doors close. Whatever it was stops walking.', 'good'); if (v.z < 0.45 && v.kind !== 'lunger') S.slam = { t: 0, on: false, side: v.x > 0 ? 1 : 0, pan: v.x / 80, brute: v.kind === 'brute' }; }
+    if (v.human && !v.follower) { G.leftBehind++; S.verdict = { kind: 'human', cls: 'bad', msg: (v.z < 0.4 ? `${v.name} stops a few steps from the doors and watches them close.` : 'Down the hallway, a person stands still and watches you go.') + ` That was a real person, not a monster. ${v.name} is still up there.` }; }
+    else if (v.human && v.follower) { S.verdict = { kind: 'follower', cls: 'sys', msg: 'You close the doors on them both. That was a real person, but something was crawling along the ceiling behind them. Closing was safe.' }; }
+    else { G.refused++; G.money += 5; S.verdict = { kind: 'monster', cls: 'good', msg: (v.z < 0.35 ? 'It is right at the doors as they meet. You hear it breathing on the other side.' : 'Whatever it was stops walking.') + ' It was not human. Good call. (+$5)' }; if (v.z < 0.45 && v.kind !== 'lunger') S.slam = { t: 0, on: false, side: v.x > 0 ? 1 : 0, pan: v.x / 80, brute: v.kind === 'brute' }; }
   }
 }
 function arrive() {
@@ -383,6 +383,11 @@ function board(v) {
   }
 }
 function afterClose() {
+  if (S.verdict) {
+    const vd = S.verdict; S.verdict = null; say(vd.msg, vd.cls);
+    S.stamp = { kind: vd.kind, t: 0 };
+    if (vd.kind === 'human') sfx.sting();
+  }
   if (S.inside) {
     S.letin = { m: S.inside, step: 0 }; S.inside = null; S.phase = 'letin'; S.phaseT = 0;
     sfx.breath(0); say('The doors meet. Behind you, something breathes in. Slowly.', 'bad');
@@ -396,13 +401,13 @@ function resolveLetIn() {
     let who = '';
     if (S.riders.length) { const i = m.follower ? S.riders.length - 1 : rand(S.riders.length); who = S.riders.splice(i, 1)[0].name; }
     hurt(m.follower
-      ? `Something drops from the ceiling of the car. The lights die. When they come back, ${who} is gone.`
+      ? `Something drops from the ceiling of the elevator. The lights die. When they come back, ${who} is gone.`
       : who ? `The thing behind you unfolds. The lights die. When they come back, ${who} is gone, and so is it.` : 'The thing behind you unfolds. The lights die. When they come back, it is gone.');
   }
 }
 function hurt(msg) { S.nerve--; S.scare = 1; S.shake = 1.2; S.red = 1; sfx.scare(); say(msg, 'bad'); checkEnd(); }
 function checkEnd() {
-  if (mode === 'play' && S.nerve <= 0) failNight('You did not make it to the lobby.', 'Car No. 2 arrived at the lobby at dawn with the doors open. Nobody was inside. The floor was very clean.');
+  if (mode === 'play' && S.nerve <= 0) failNight('You did not make it to the lobby.', 'Elevator No. 2 arrived at the lobby at dawn with the doors open. Nobody was inside. The floor was very clean.');
 }
 function lobby() {
   S.phase = 'lobby'; S.phaseT = 0; S.doorTarget = 1; S.theme = 'lobby'; S.visitor = null;
@@ -416,7 +421,7 @@ function goB() {
   if (S.phase !== 'choice') return;
   $('choice').classList.remove('show');
   S.phase = 'bdown'; S.phaseT = 0; S.doorTarget = 0; sfx.door(); sfx.sting();
-  say('You press B. The doors close on the lobby lights, and the car keeps going down.', 'bad');
+  say('You press B. The doors close on the lobby lights, and the elevator keeps going down.', 'bad');
 }
 function stepOut() { if (S.phase !== 'choice') return; $('choice').classList.remove('show'); nightDone(); }
 
@@ -456,7 +461,7 @@ function update(dt) {
     }
     case 'lobby': updateLobby(dt); break;
     case 'bdown':
-      if (S.door <= 0) { running = !S.inB; S.bT += dt; if (S.bT > 2.2 && !S.inB) { S.inB = true; S.bEnvelope = true; S.floor = 0; S.doorTarget = 1; sfx.whisper(); G.bVisits++; G.money += 40; sfx.coin(); say('B. A dark, wet room that should not exist. When you look down, there is an envelope on the floor of the car. It is warm. (+$40)', 'bad'); } }
+      if (S.door <= 0) { running = !S.inB; S.bT += dt; if (S.bT > 2.2 && !S.inB) { S.inB = true; S.bEnvelope = true; S.floor = 0; S.doorTarget = 1; sfx.whisper(); G.bVisits++; G.money += 40; sfx.coin(); say('B. A dark, wet room that should not exist. When you look down, there is an envelope on the floor of the elevator. It is warm. (+$40)', 'bad'); } }
       if (S.inB && S.door >= 1 && S.bT > 6) { S.bT = -99; nightDone(); }
       if (S.inB) S.bT += dt;
       break;
@@ -556,9 +561,9 @@ function updateDescend(dt) {
     const r = S.roof;
     if (S.descT < S.descDur * 0.4) { S.descT += dt; return true; }
     r.t += dt;
-    if (!r.landed) { r.landed = true; sfx.roof(); S.shake = 0.9; S.dark = 1; say('Something lands on the roof of the car. The car jolts to a stop. Don\'t. Make. A sound.', 'bad'); }
+    if (!r.landed) { r.landed = true; sfx.roof(); S.shake = 0.9; S.dark = 1; say('Something lands on the roof of the elevator. The elevator jolts to a stop. Don\'t. Make. A sound.', 'bad'); }
     if (r.t > 1.4 && S.noise > 0.5) { S.roof = null; hurt('It heard you. The ceiling panel tears open and something reaches down.'); return false; }
-    if (r.t > r.dur + 1.4) { S.roof = null; S.dark = 0; noise(0.5, 200, 0.3); say('The weight on the roof shifts, then is gone. The car starts moving again.', 'sys'); }
+    if (r.t > r.dur + 1.4) { S.roof = null; S.dark = 0; noise(0.5, 200, 0.3); say('The weight on the roof shifts, then is gone. The elevator starts moving again.', 'sys'); }
     return false;
   }
   S.descT += dt;
@@ -585,6 +590,7 @@ function updateLobby(dt) {
 function decay(dt) {
   if (!S) return;
   S.shake = Math.max(0, S.shake - dt * 1.5); S.scare = Math.max(0, S.scare - dt * 1.1); S.red = Math.max(0, S.red - dt * 0.6);
+  if (S.stamp) { S.stamp.t += dt; if (S.stamp.t > 2.4) S.stamp = null; }
   const sl = S.slam;
   if (sl) {
     if (!sl.on && S.door < 0.1) { sl.on = true; sfx.slam(sl.pan); if (sl.brute) sfx.groan(); S.shake = Math.max(S.shake, 0.9); }
@@ -897,6 +903,19 @@ function drawScare() {
     X.fillStyle = `rgba(120,0,0,${0.25 * Math.random()})`; X.fillRect(0, 0, W, H);
   }
 }
+function drawStamp() {
+  const st = S.stamp, a = Math.min(1, st.t * 6) * Math.min(1, (2.4 - st.t) / 0.5), pop = 1 + Math.max(0, 0.25 - st.t) * 1.6;
+  const txt = st.kind === 'human' ? 'IT WAS HUMAN' : st.kind === 'follower' ? 'HUMAN + FOLLOWER' : 'NOT HUMAN';
+  const col = st.kind === 'human' ? '#e0402c' : st.kind === 'follower' ? '#e0a83c' : '#7fd06a';
+  X.save(); X.globalAlpha = Math.max(0, a); X.translate(VX, FY + 330); X.rotate(-0.06); X.scale(pop, pop);
+  X.font = 'bold 40px Courier New'; X.textAlign = 'center'; X.textBaseline = 'middle';
+  const w = X.measureText(txt).width + 36;
+  X.fillStyle = 'rgba(0,0,0,0.7)'; X.fillRect(-w / 2, -32, w, 64);
+  X.strokeStyle = col; X.lineWidth = 4; X.strokeRect(-w / 2, -32, w, 64);
+  X.fillStyle = col; X.fillText(txt, 0, 2);
+  if (st.kind === 'human') { X.font = 'bold 15px Courier New'; X.fillStyle = '#f0c0b0'; X.fillText('you left a person behind', 0, 50); }
+  X.restore();
+}
 function winRects() { return [[FX + 24, 175, 173, 110], [FX + 203, 175, 173, 110]]; }
 function drawSlam(time) {
   const sl = S.slam; if (!sl.on) return;
@@ -1023,6 +1042,7 @@ function draw(time) {
   X.restore();
   drawDoors(time);
   if (S.slam) drawSlam(time);
+  if (S.stamp) drawStamp();
   if (S.phase === 'letin') drawLetIn(time);
   X.restore();
   if (S.roof) { X.fillStyle = `rgba(0,0,0,${0.45 + Math.random() * 0.12})`; X.fillRect(0, 0, W, H); X.fillStyle = 'rgba(180,170,150,0.5)'; for (let i = 0; i < 30; i++) { const x = (i * 131 + time * 40) % W, y = ((i * 71) + time * 120 * (1 + i % 3)) % H; X.fillRect(x, y, 2, 2); } }
@@ -1072,7 +1092,7 @@ function title() {
   mode = 'title';
   const sv = load();
   overlay(`<div class="card"><h1>NIGHT LIFT</h1><h2>FIVE NIGHTS · ONE LIFT · ALL THE WAY DOWN</h2>
-  <p>Something came up from under the Halvard Tower. Every night you ride car No. 2 from the top floor down to the lobby and bring the night staff out.</p>
+  <p>Something came up from under the Halvard Tower. Every night you ride elevator No. 2 from the top floor down to the lobby and bring the night staff out.</p>
   <p>At every floor the doors open on their own, and someone walks toward you down the hallway. <b>Close the door if they aren't human.</b> If they reach you with the doors open, they're coming down with you.</p>
   <p><b>And it can hear you.</b> With the microphone on, some of the things out there hunt by sound. Without it, every button you press makes noise instead.</p>
   <div class="btns"><button class="go ${micOn ? 'on' : 'alt'}" id="micBtn">${micOn ? '🎙 MICROPHONE ON' : '🎙 TURN ON MICROPHONE'}</button></div>
@@ -1106,7 +1126,7 @@ function beginNight() {
   snap = JSON.parse(JSON.stringify(G));
   S = newNight(); mode = 'play'; logEl.innerHTML = '';
   ov.classList.add('hidden'); $('choice').classList.remove('show'); renderMemo(); hud();
-  say(`Night ${G.night}. Floor ${N().floors}. The car hums. The doors are about to open.`, 'sys');
+  say(`Night ${G.night}. Floor ${N().floors}. The elevator hums. The doors are about to open.`, 'sys');
   if (G.night === 1) say('Watch how they walk. If they aren\'t human, CLOSE THE DOOR before they reach you.', 'sys');
 }
 function nightDone() {
@@ -1142,9 +1162,9 @@ function ending() {
   const head = operator ? 'WELCOME HOME' : perfect ? 'THE PERFECT OPERATOR' : 'THE LAST DESCENT';
   const sub = operator ? 'Survived 5 nights. Never left.' : perfect ? 'Let nothing in. Left no one behind.' : 'Survived all 5 nights.';
   const body = operator
-    ? 'You step out into the lobby, and the lobby is wrong. The light is the colour of the B button. The people you brought down are standing in a row, waiting for you, smiling with too many teeth. The car doors close behind you, and you hear it start going down. Welcome home, Operator.'
+    ? 'You step out into the lobby, and the lobby is wrong. The light is the colour of the B button. The people you brought down are standing in a row, waiting for you, smiling with too many teeth. The elevator doors close behind you, and you hear it start going down. Welcome home, Operator.'
     : perfect
-      ? 'Five nights. You never let one in and you never left one behind. The last of the night staff walks out into a pale sunrise. Behind you, the car doors close on their own, and the call light for the top floor blinks on.'
+      ? 'Five nights. You never let one in and you never left one behind. The last of the night staff walks out into a pale sunrise. Behind you, the elevator doors close on their own, and the call light for the top floor blinks on.'
       : 'Five nights. You walk out of the Halvard Tower behind the last of the night staff, into the first real daylight in a week. Behind you, the call light for B blinks, once.';
   if (operator) { sfx.whisper(); sfx.sting(); } else sfx.ding();
   const img = makeCard(head, sub, !operator);
