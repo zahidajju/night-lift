@@ -72,6 +72,25 @@
   #shareImg{width:100%;border-radius:6px;border:1px solid #3a2f20;margin-top:10px}
   label.sens{display:flex;align-items:center;gap:8px;justify-content:center;color:var(--dim);font-size:12px;margin-top:8px}
   @media (max-width:820px){#main{flex-direction:column}#panel{width:100%}}
+  html,body{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+  @media (max-width:700px){
+    #app{padding:6px;gap:6px}
+    #hud{gap:8px 12px;font-size:12px;padding:6px 10px}
+    #hud .title{width:100%;margin-right:0}
+    #meter{width:60px}
+    canvas#c{height:min(118vw,58vh);object-fit:cover;border-radius:4px}
+    #overlay{position:fixed;inset:0;z-index:50;border-radius:0;padding:16px 14px;align-items:flex-start}
+    .card{margin:auto 0;width:100%;font-size:13.5px}
+    .card h1{font-size:26px;letter-spacing:5px}
+    .letter{padding:16px 16px;font-size:13px}
+    .go{padding:14px 20px}
+    #panel{padding:8px;gap:8px}
+    #closeBtn{padding:20px 6px;font-size:20px}
+    #memo{max-height:110px}
+    #log{min-height:90px;max-height:120px;overflow:auto;font-size:13px;padding:8px 10px}
+    #main{display:contents}
+    #hud{order:0} #stage{order:1} #log{order:2} #panel{order:3}
+  }
 </style>
 </head>
 <body>
@@ -106,6 +125,8 @@
 (() => {
 const $ = id => document.getElementById(id);
 const C = $('c'), X = C.getContext('2d');
+const TOUCH = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
+if (TOUCH) $('closeBtn').querySelector('small').textContent = 'or tap the view';
 const W = 900, H = 560;
 const FX = 250, FY = 90, FW = 400, FH = 430, VX = 450, VY = 300;
 const rand = n => Math.floor(Math.random() * n), pick = a => a[rand(a.length)];
@@ -318,8 +339,9 @@ const logEl = $('log');
 function say(txt, cls = '', voice = 0) {
   const d = document.createElement('div'); d.className = 'line ' + cls; logEl.appendChild(d);
   while (logEl.children.length > 7) logEl.removeChild(logEl.firstChild);
+  logEl.scrollTop = logEl.scrollHeight;
   if (!voice) { d.textContent = txt; return; }
-  let i = 0; const iv = setInterval(() => { d.textContent = txt.slice(0, ++i); if (i % 3 === 0) sfx.blip(voice === 2); if (i >= txt.length) clearInterval(iv); }, 24);
+  let i = 0; const iv = setInterval(() => { d.textContent = txt.slice(0, ++i); logEl.scrollTop = logEl.scrollHeight; if (i % 3 === 0) sfx.blip(voice === 2); if (i >= txt.length) clearInterval(iv); }, 24);
 }
 
 /* ---------- core loop ---------- */
@@ -968,7 +990,7 @@ function drawDarkness(time) {
 }
 const GRAIN = [0, 1, 2].map(() => { const c = document.createElement('canvas'); c.width = c.height = 160; const g = c.getContext('2d'); const im = g.createImageData(160, 160); for (let i = 0; i < im.data.length; i += 4) { const v = Math.random() * 255; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = Math.random() < 0.5 ? 60 : 0; } g.putImageData(im, 0, 0); return X.createPattern(c, 'repeat'); });
 function drawGrain(strength) {
-  X.save(); X.globalAlpha = strength; X.globalCompositeOperation = 'overlay';
+  X.save(); X.globalAlpha = TOUCH ? strength * 0.35 : strength; X.globalCompositeOperation = TOUCH ? 'source-over' : 'overlay';
   X.translate(Math.random() * 160, Math.random() * 160); X.fillStyle = GRAIN[rand(3)]; X.fillRect(-160, -160, W + 320, H + 320);
   X.restore();
   if (Math.random() < 0.04) { X.fillStyle = 'rgba(255,255,255,0.025)'; X.fillRect(0, Math.random() * H, W, 1 + Math.random() * 3); }
@@ -1057,7 +1079,7 @@ function title() {
   <label class="sens">Mic sensitivity <input type="range" id="sens" min="0.4" max="3" step="0.1" value="${sens}"></label>
   <div id="micMsg" class="keys"></div>
   <div class="btns">${sv && sv.night > 1 ? `<button class="go" id="cont">CONTINUE · NIGHT ${sv.night}</button>` : ''}<button class="go ${sv && sv.night > 1 ? 'alt' : ''}" id="newg">${sv && sv.night > 1 ? 'NEW GAME' : 'START NIGHT 1'}</button></div>
-  <div class="keys">SPACE or click the view to close the door · headphones strongly recommended</div></div>`);
+  <div class="keys">${TOUCH ? 'Tap the view or the red button to close the door' : 'SPACE or click the view to close the door'} · headphones strongly recommended</div></div>`);
   $('micBtn').onclick = async () => {
     $('micMsg').textContent = 'Asking for microphone... stay quiet for a second while it calibrates.';
     const ok = await enableMic();
