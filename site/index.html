@@ -1,0 +1,908 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Night Lift</title>
+<meta name="description" content="Ride the lift down through the tower. At every floor the doors open and someone walks toward you. Close the door if they aren't human.">
+<style>
+  :root{--bg:#0b0a09;--panel:#16130f;--brass:#b8925a;--brass2:#7a5f38;--txt:#d9cfbf;--dim:#8a8070;}
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%;background:var(--bg);color:var(--txt);font-family:"Courier New",ui-monospace,monospace}
+  #app{max-width:1220px;margin:0 auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+  #hud{display:flex;gap:20px;flex-wrap:wrap;align-items:center;padding:8px 14px;background:var(--panel);border:1px solid #2a241c;border-radius:6px;font-size:14px}
+  #hud b{color:var(--brass)}
+  #hud .title{font-weight:bold;letter-spacing:3px;color:var(--brass);margin-right:auto}
+  #meterWrap{display:flex;align-items:center;gap:6px}
+  #meter{width:90px;height:10px;background:#000;border:1px solid #4a3d2c;border-radius:5px;overflow:hidden;position:relative}
+  #meter i{position:absolute;left:0;top:0;bottom:0;width:0;background:#7fbf6a}
+  #meter::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:#d94a3a}
+  #meterWrap.listen{animation:bl .5s infinite;color:#ff6a5a}
+  @keyframes bl{50%{opacity:.3}}
+  #main{display:flex;gap:10px;align-items:stretch}
+  #stage{position:relative;flex:1;min-width:0}
+  canvas#c{width:100%;display:block;border-radius:6px;background:#000;cursor:pointer}
+  #panel{width:250px;flex-shrink:0;background:linear-gradient(#211b14,#15110c);border:2px solid var(--brass2);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:10px}
+  .plate{text-align:center;font-size:11px;letter-spacing:2px;color:var(--brass);border-bottom:1px solid #3a2f20;padding-bottom:6px}
+  #closeBtn{padding:16px 6px;border-radius:8px;border:3px solid #8a2a1a;background:radial-gradient(circle at 40% 30%,#7a2a1a,#3a0e08);color:#ffd9c8;font:bold 18px "Courier New",monospace;letter-spacing:2px;cursor:pointer;box-shadow:0 4px 0 #1a0604}
+  #closeBtn:active{transform:translateY(3px);box-shadow:0 1px 0 #1a0604}
+  #closeBtn small{display:block;font-size:10px;font-weight:normal;color:#e0a090;letter-spacing:1px;margin-top:4px}
+  #closeBtn.dim{opacity:.45}
+  #quota{text-align:center;font-size:13px;padding:6px;border:1px solid #3a2f20;border-radius:5px}
+  #quota b{color:#ffd98a;font-size:16px}
+  #quota.met b{color:#9fd88a}
+  #ridersBox{font-size:11px;color:var(--dim)}
+  #ridersBox b{color:var(--brass);letter-spacing:2px;font-size:10px}
+  #riders{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;min-height:50px}
+  #riders canvas{width:38px;height:46px;border:1px solid #4a3d2c;border-radius:3px}
+  #choice{display:none;gap:8px}
+  #choice.show{display:flex}
+  #choice button{flex:1;padding:12px 4px;border-radius:6px;font:bold 14px "Courier New",monospace;cursor:pointer;letter-spacing:1px}
+  #exitBtn{background:#2a3a20;border:2px solid #7fbf6a;color:#d8f0c0}
+  #bBtn{background:#140a0a;border:2px solid #5a2a2a;color:#a08080;animation:bl 1.6s infinite}
+  #memo{font-size:11px;color:#a89878;line-height:1.4;background:#e8dcc010;border-left:3px solid var(--brass2);padding:6px 8px;max-height:210px;overflow:auto}
+  #memo .new{color:#ffd98a}
+  #fake{font:italic bold 13px "Brush Script MT","Segoe Script",cursive;color:#d0402a;transform:rotate(-3deg);padding:4px 6px;border:1px dashed #6a1a12;display:none}
+  #log{background:#0f0d0b;border:1px solid #2a241c;border-radius:6px;padding:10px 14px;min-height:140px;font-size:14px;line-height:1.55}
+  #log .line{opacity:.55}
+  #log .line:nth-last-child(-n+3){opacity:1}
+  #log .voice{color:#e8dcc4}
+  #log .bad{color:#f07a6a}
+  #log .good{color:#9fd88a}
+  #log .sys{color:#c9a060}
+  #overlay{position:absolute;inset:0;background:rgba(5,4,3,.94);display:flex;align-items:center;justify-content:center;border-radius:6px;padding:20px;overflow:auto}
+  #overlay.hidden{display:none}
+  .card{max-width:600px;text-align:left;line-height:1.55;font-size:14px}
+  .card h1{font-size:36px;letter-spacing:8px;color:var(--brass);margin:0 0 4px;text-align:center}
+  .card h2{font-size:13px;letter-spacing:3px;color:var(--dim);margin:0 0 14px;text-align:center;font-weight:normal}
+  .btns{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:16px}
+  .go{padding:11px 24px;font:bold 15px "Courier New",monospace;letter-spacing:2px;background:#3a2a18;color:#ffd98a;border:2px solid var(--brass);border-radius:6px;cursor:pointer;text-decoration:none}
+  .go:hover{background:#4a3620}
+  .go.alt{background:#1a1612;color:var(--txt);border-color:var(--brass2)}
+  .go.on{background:#1f3a1a;border-color:#7fbf6a;color:#c8f0b0}
+  .keys{color:var(--dim);font-size:12px;text-align:center;margin-top:10px}
+  .letter{background:#efe6d2;color:#2a2018;padding:22px 26px;border-radius:4px;box-shadow:0 10px 40px #000;font-size:14px;line-height:1.6}
+  .letter .head{text-align:center;border-bottom:2px solid #7a5f38;padding-bottom:8px;margin-bottom:12px;letter-spacing:4px;font-weight:bold;color:#5a4428}
+  .letter .head small{display:block;letter-spacing:2px;font-weight:normal;font-size:11px}
+  .letter ol{padding-left:20px;margin:6px 0}
+  .letter .new{background:#ffe08a80}
+  .scrawl{margin-top:14px;font:italic bold 20px "Brush Script MT","Segoe Script",cursive;color:#b02a1a;transform:rotate(-2deg);border:2px dashed #b02a1a;padding:10px;background:#f6e9d8}
+  .phone{font-size:15px;line-height:1.7;min-height:200px}
+  .phone .who{color:var(--brass);letter-spacing:3px;font-size:12px;margin-bottom:10px;text-align:center}
+  #shareImg{width:100%;border-radius:6px;border:1px solid #3a2f20;margin-top:10px}
+  label.sens{display:flex;align-items:center;gap:8px;justify-content:center;color:var(--dim);font-size:12px;margin-top:8px}
+  @media (max-width:820px){#main{flex-direction:column}#panel{width:100%}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="hud">
+    <span class="title">NIGHT LIFT</span>
+    <span>NIGHT <b id="hNight">1</b>/5</span>
+    <span>FLOOR <b id="hFloor">–</b></span>
+    <span>NERVE <b id="hNerve">●●●</b></span>
+    <span>PAY <b id="hMoney">$0</b></span>
+    <span id="meterWrap"><span id="meterLbl">NOISE</span><span id="meter"><i></i></span></span>
+  </div>
+  <div id="main">
+    <div id="stage">
+      <canvas id="c" width="900" height="560"></canvas>
+      <div id="overlay"></div>
+    </div>
+    <div id="panel">
+      <div class="plate">HALVARD TOWER · CAR No. 2</div>
+      <button id="closeBtn">CLOSE THE DOOR<small>[SPACE] or click the view</small></button>
+      <div id="quota">BROUGHT DOWN <b id="qNum">0 / 4</b></div>
+      <div id="choice"><button id="exitBtn">STEP OUT</button><button id="bBtn">B</button></div>
+      <div id="ridersBox"><b>IN THE CAR WITH YOU</b><div id="riders"></div></div>
+      <div id="memo"></div>
+      <div id="fake">everyone is welcome. hold the door. bring them all down to B. — mgmt</div>
+    </div>
+  </div>
+  <div id="log"></div>
+</div>
+
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const C = $('c'), X = C.getContext('2d');
+const W = 900, H = 560;
+const FX = 250, FY = 90, FW = 400, FH = 430, VX = 450, VY = 300;
+const rand = n => Math.floor(Math.random() * n), pick = a => a[rand(a.length)];
+
+const FIRST = ['Martin','Ada','Hollis','Greta','Owen','Priya','Dmitri','June','Walt','Nadia','Felix','Ruth','Tomas','Lena','Basil','Mira','Cyrus','Edith','Joel','Ines','Arlo','Vera'];
+const COATS = ['#3b4a5a','#5a3b3b','#4a4a3a','#2f3f35','#55473a','#3a3550','#6a6258','#2b2b30','#5a4a2a','#7a6a50','#40506a'];
+const HAIR = ['#1c1410','#3b2a1a','#6b4a2a','#a08060','#222','#7a7a7a','#4a1f14'];
+const SKIN = ['#e8c4a0','#c99a72','#8d5a3b','#5c3b28','#f1d3b8','#b07a52'];
+
+/* ---------- nights & rules ---------- */
+const K1 = ['jerk','glide','tall','noshadow','brute'];
+const K2 = [...K1,'tilt','mimic','lunger'];
+const K3 = [...K2,'silent'];
+const K4 = [...K3,'arms'];
+const NIGHTS = {
+  1: { floors: 14, quota: 4, kinds: K1, follow: 0,    sealed: [],         roof: false, B: false, mon: 0.36 },
+  2: { floors: 18, quota: 5, kinds: K2, follow: 0.14, sealed: [],         roof: false, B: false, mon: 0.38 },
+  3: { floors: 22, quota: 5, kinds: K3, follow: 0.14, sealed: [],         roof: true,  B: true,  mon: 0.4 },
+  4: { floors: 26, quota: 6, kinds: K4, follow: 0.16, sealed: [22, 13, 4], roof: true,  B: true,  mon: 0.42 },
+  5: { floors: 30, quota: 7, kinds: K4, follow: 0.18, sealed: [27, 13, 4], roof: true,  B: true,  mon: 0.44 }
+};
+function rulesFor(n) {
+  const out = [];
+  const add = (r, night) => out.push({ r, isNew: n === night && n > 1 });
+  add('People walk like people. If the walk is wrong, close the door.', 1);
+  add('People cast shadows. On wet floors, they have reflections.', 1);
+  add('People fit through the door. If it\'s too tall, close.', 1);
+  add('If it runs at you, close. Now.', 1);
+  if (n >= 2) {
+    add('Heads sit straight on shoulders.', 2);
+    add('Remember who is riding with you. If one of them is also in the hallway, that one isn\'t them.', 2);
+    add('If something follows a person down the hallway, close. You can\'t save that one, and it won\'t count against you.', 2);
+  }
+  if (n >= 3) {
+    add('People make footsteps. If you can\'t hear any, close. (Wear headphones.)', 3);
+    add('Between floors, if something lands on the roof, don\'t make a sound.', 3);
+    add('At the lobby, step out. There is no B.', 3);
+  }
+  if (n >= 4) {
+    add('Arms end at the hip. Not at the knee.', 4);
+    add(`Floors ${NIGHTS[n].sealed.join(', ')} are sealed. Nobody on them is staff.`, n === 4 ? 4 : 5);
+  }
+  if (n >= 5) add('Ignore any note that is not on this letterhead.', 5);
+  add(`Bring at least ${NIGHTS[n].quota} people down to the lobby.`, 0);
+  return out;
+}
+const PHONE = {
+  1: () => ['This is Mr. Vell, building management.', `You brought ${lastRescued} of them down. Most operators don't come back for a second night.`, 'Whatever came up from under the tower doesn\'t use the stairs. It waits on the floors. It walks like us. Almost.', 'Tomorrow, the tower is taller. Read the memo.'],
+  2: () => ['Two nights.', 'Some of them have started to copy the people already in your car. They watch who you let in.', 'Tomorrow the roof won\'t be safe either. If something lands on it, you go quiet. Completely quiet.', 'And there is no B. We\'d prefer you didn\'t check.'],
+  3: () => G.bVisits > 0
+    ? ['You went down.', '...I can hear it on you. Whatever it gave you, don\'t spend it.', 'Some floors are gone now. Sealed. Nothing on them is ours.', 'Read the memo twice.']
+    : ['Did you press B?', '...Don\'t answer that.', 'Some floors are gone now. Sealed. Nothing on them is ours.', 'Read the memo twice.'],
+  4: () => ['Tomorrow is the last night of your contract.', 'Something has started leaving notes in the car. Trust only the letterhead.', micOn ? 'And Operator. It knows what your voice sounds like now. Stay quiet.' : 'And Operator. It knows your name now. Stay quiet.', 'Get them down. Then walk out and don\'t look back.']
+};
+
+/* ---------- state ---------- */
+let G = null, S = null, snap = null, mode = 'title', lastRescued = 0;
+let micOn = false, micStream = null, analyser = null, micBuf = null, ambient = 0.004, micLevel = 0, sens = 1;
+const newGame = () => ({ night: 1, money: 0, rescued: 0, refused: 0, letIn: 0, leftBehind: 0, floors: 0, screams: 0, bVisits: 0, nights: 0 });
+function newNight() {
+  return { phase: 'start', phaseT: 0, floor: N().floors + 1, door: 0, doorTarget: 0, theme: 'service', visitor: null, inside: null,
+    riders: [], nerve: 3, autoClose: 3.2, descT: 0, descDur: 2, roof: null, face: null, noise: 0, noiseClick: 0,
+    shake: 0, scare: 0, red: 0, dark: 0, screamCd: 0, lobbyT: 0, bT: 0, inB: false, ridersKey: '' };
+}
+const N = () => NIGHTS[G.night];
+function save() { try { localStorage.setItem('nightlift2', JSON.stringify(G)); } catch (e) {} }
+function load() { try { return JSON.parse(localStorage.getItem('nightlift2')); } catch (e) { return null; } }
+function clearSave() { try { localStorage.removeItem('nightlift2'); } catch (e) {} }
+
+/* ---------- visitors ---------- */
+function freshPerson() {
+  return { name: pick(FIRST), coat: pick(COATS), hat: Math.random() < 0.3, hair: pick(HAIR), skin: pick(SKIN), scale: 0.9 + Math.random() * 0.12 };
+}
+function baseVisitor(p) {
+  return Object.assign(p, { z: 1, z0: 1, x: (Math.random() - 0.5) * 60, dur: 6 + Math.random() * 1.4, delay: 0.4 + Math.random() * 0.7,
+    phase: Math.random() * 6, rush: 0, jt: 0, spoke: false, boarded: false, tilt: 0, longArms: false, noShadow: false, kind: 'human', human: true, follower: null, lastStep: 0 });
+}
+function spawnVisitor() {
+  const n = N(), f = S.floor;
+  if (n.sealed.includes(f)) return makeMonster('sealed');
+  const behind = (n.quota - S.riders.length) > (f - 2) * 0.4;
+  if (!behind && Math.random() < 0.14) return null;
+  if (Math.random() < (behind ? n.mon * 0.5 : n.mon)) {
+    const kinds = n.kinds.filter(k => k !== 'mimic' || S.riders.length > 0);
+    return makeMonster(pick(kinds));
+  }
+  const h = baseVisitor(freshPerson());
+  if (Math.random() < n.follow) h.follower = { z: 1.25 };
+  return h;
+}
+function makeMonster(kind) {
+  const src = kind === 'mimic' ? pick(S.riders) : freshPerson();
+  const m = baseVisitor({ name: src.name, coat: src.coat, hat: src.hat, hair: src.hair, skin: src.skin, scale: src.scale });
+  m.human = false; m.kind = kind;
+  if (kind === 'tall') m.scale = 1.38;
+  if (kind === 'tilt') m.tilt = (Math.random() < 0.5 ? -1 : 1) * (0.5 + Math.random() * 0.3);
+  if (kind === 'arms') m.longArms = true;
+  if (kind === 'noshadow') m.noShadow = true;
+  if (kind === 'glide') m.dur = 7.5;
+  if (kind === 'brute') { m.dur = 3.4; m.scale = 1.25; }
+  if (kind === 'lunger') { m.z = m.z0 = 0.45; m.dur = 1.5; m.delay = 0.15; }
+  return m;
+}
+const HUMAN_LINES = ['Wait! Hold the door!', 'Oh thank god. Please wait for me.', 'Don\'t close it, I\'m coming!', 'Is this going down? Please...', 'Hold it, hold it, please!', 'I heard something on the stairs. Wait!'];
+const MON_LINES = ['Hold the door. Hold the door. Hold the door.', 'Wait for me, operator.', 'I am coming down with you.', 'Pleeease waaait for meee.', 'I am a person. Hold the door.'];
+
+/* ---------- audio ---------- */
+let AC, master, motorG;
+function noiseBuf(sec) { const b = AC.createBuffer(1, Math.max(1, AC.sampleRate * sec), AC.sampleRate); const d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; return b; }
+function initAudio() {
+  if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
+  try {
+    AC = new (window.AudioContext || window.webkitAudioContext)();
+    master = AC.createGain(); master.gain.value = 0.6; master.connect(AC.destination);
+    const o = AC.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 50;
+    const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 160;
+    const hg = AC.createGain(); hg.gain.value = 0.05; o.connect(f).connect(hg).connect(master); o.start();
+    const ns = AC.createBufferSource(); ns.buffer = noiseBuf(2); ns.loop = true;
+    const mf = AC.createBiquadFilter(); mf.type = 'bandpass'; mf.frequency.value = 110; mf.Q.value = 0.7;
+    motorG = AC.createGain(); motorG.gain.value = 0; ns.connect(mf).connect(motorG).connect(master); ns.start();
+  } catch (e) { AC = null; }
+}
+function out(pan) { if (!pan || !AC.createStereoPanner) return master; const p = AC.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); p.connect(master); return p; }
+function tone(freq, dur, type = 'sine', vol = 0.2, when = 0, slide = 0, pan = 0) {
+  if (!AC) return; const t = AC.currentTime + when;
+  const o = AC.createOscillator(), g = AC.createGain(); o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, freq * slide), t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(out(pan)); o.start(t); o.stop(t + dur + 0.05);
+}
+function noise(dur, freq, vol, type = 'lowpass', when = 0, pan = 0, attack = 0.005) {
+  if (!AC) return; const t = AC.currentTime + when;
+  const s = AC.createBufferSource(); s.buffer = noiseBuf(dur + 0.1);
+  const f = AC.createBiquadFilter(); f.type = type; f.frequency.value = freq;
+  const g = AC.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(f).connect(g).connect(out(pan)); s.start(t); s.stop(t + dur + 0.1);
+}
+const sfx = {
+  ding() { tone(1046, 1.3, 'sine', 0.14); tone(1318, 1.5, 'sine', 0.1, 0.22); },
+  thump(v = 0.8, pan = 0) { noise(0.35, 180, v, 'lowpass', 0, pan); tone(60, 0.3, 'sine', v * 0.4, 0, 0.5, pan); },
+  blip(low) { tone(low ? 70 + Math.random() * 40 : 180 + Math.random() * 160, 0.05, 'square', 0.03); },
+  scare() { [55, 58, 83, 117, 233].forEach((f, i) => tone(f, 1.6, 'sawtooth', 0.16, i * 0.02, 0.6)); noise(1.4, 900, 0.5); },
+  door() { noise(0.7, 400, 0.08, 'bandpass'); },
+  coin() { tone(1568, 0.12, 'square', 0.05); tone(2093, 0.25, 'square', 0.05, 0.08); },
+  sting() { tone(110, 2.5, 'sawtooth', 0.06, 0, 1.02); tone(116.5, 2.5, 'sawtooth', 0.06); },
+  stab() { tone(196, 0.9, 'sawtooth', 0.12, 0, 0.5); tone(207, 0.9, 'sawtooth', 0.12, 0, 0.5); noise(0.5, 2500, 0.2, 'bandpass'); },
+  step(vol, pan, heavy) { noise(heavy ? 0.25 : 0.1, heavy ? 110 : 220, vol, 'lowpass', 0, pan); if (heavy) tone(45, 0.25, 'sine', vol * 0.5, 0, 0.6, pan); },
+  whisper() { for (let i = 0; i < 5; i++) noise(0.18, 3200 + Math.random() * 1500, 0.05, 'bandpass', i * 0.16 + Math.random() * 0.05, Math.random() * 2 - 1); },
+  ring() { for (let k = 0; k < 2; k++) { tone(440, 0.9, 'sine', 0.08, k * 1.6); tone(480, 0.9, 'sine', 0.08, k * 1.6); } },
+  roof() { noise(0.6, 120, 1, 'lowpass'); tone(40, 0.6, 'sine', 0.5, 0, 0.5); for (let i = 0; i < 3; i++) noise(0.15, 300, 0.25, 'lowpass', 0.8 + i * 0.5, (Math.random() - 0.5)); }
+};
+
+/* ---------- microphone ---------- */
+async function enableMic() {
+  initAudio();
+  if (!AC || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return false;
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false } });
+    const src = AC.createMediaStreamSource(micStream);
+    analyser = AC.createAnalyser(); analyser.fftSize = 1024; src.connect(analyser);
+    micBuf = new Float32Array(analyser.fftSize); micOn = true;
+    let sum = 0, n = 0; const t0 = performance.now();
+    await new Promise(r => { const iv = setInterval(() => { sum += rms(); n++; if (performance.now() - t0 > 1200) { clearInterval(iv); r(); } }, 50); });
+    ambient = Math.max(0.002, sum / Math.max(1, n));
+    return true;
+  } catch (e) { micOn = false; return false; }
+}
+function rms() { analyser.getFloatTimeDomainData(micBuf); let s = 0; for (let i = 0; i < micBuf.length; i++) s += micBuf[i] * micBuf[i]; return Math.sqrt(s / micBuf.length); }
+function readMic() { if (!micOn) return 0; const v = Math.min(1, Math.max(0, (rms() - ambient * 2) * sens / 0.05)); micLevel = Math.max(v, micLevel * 0.85); return micLevel; }
+function clickNoise() { if (mode === 'play' && !micOn) S.noiseClick = 0.7; }
+
+/* ---------- log ---------- */
+const logEl = $('log');
+function say(txt, cls = '', voice = 0) {
+  const d = document.createElement('div'); d.className = 'line ' + cls; logEl.appendChild(d);
+  while (logEl.children.length > 7) logEl.removeChild(logEl.firstChild);
+  if (!voice) { d.textContent = txt; return; }
+  let i = 0; const iv = setInterval(() => { d.textContent = txt.slice(0, ++i); if (i % 3 === 0) sfx.blip(voice === 2); if (i >= txt.length) clearInterval(iv); }, 24);
+}
+
+/* ---------- core loop ---------- */
+function closeDoor(auto) {
+  if (mode !== 'play') return;
+  if (!auto) clickNoise();
+  if (S.phase !== 'open' || S.doorTarget === 0) return;
+  S.doorTarget = 0; S.phase = 'closing'; sfx.door();
+  const v = S.visitor;
+  if (v && !v.boarded && !auto) {
+    if (v.human && !v.follower) { G.leftBehind++; say(v.z < 0.4 ? `${v.name} stops a few steps from the doors and watches them close.` : 'The doors close. Down the hallway, a person stands still and watches you go.', 'bad'); }
+    else if (v.human && v.follower) { say('You close the doors on them both. Something behind the person stands up very tall.', 'sys'); }
+    else { G.refused++; G.money += 5; say(v.z < 0.35 ? 'It is right at the doors as they meet. You hear it breathing on the other side.' : 'The doors close. Whatever it was stops walking.', 'good'); if (v.z < 0.3) { sfx.thump(0.9, v.x / 80); S.shake = 0.5; } }
+  }
+}
+function arrive() {
+  S.phase = 'open'; S.phaseT = 0; S.doorTarget = 1; S.autoClose = 3.2;
+  S.theme = pick(['service','clinic','hotel','office','flooded','apartments']);
+  S.visitor = spawnVisitor();
+  sfx.ding(); sfx.door();
+}
+function startDescend() {
+  S.phase = 'descend'; S.phaseT = 0; S.descT = 0; S.visitor = null; S.roof = null; S.face = null;
+  const n = N();
+  if (n.roof && S.floor < n.floors && S.floor > 3 && Math.random() < 0.14) S.roof = { t: 0, dur: 4.5 + Math.random() * 2, landed: false };
+  else if (Math.random() < 0.17) S.face = { at: 0.4 + Math.random() * 0.8, side: rand(2) };
+}
+function board(v) {
+  v.boarded = true; v.boardAt = S.phaseT;
+  if (v.human) {
+    S.riders.push(v);
+    say(`${v.name} slips in and stands behind you, breathing hard. "Thank you."`, 'voice');
+    if (v.follower) S.inside = { follower: true };
+  } else {
+    S.inside = v;
+    say(pick(['They step in and stand behind you.', `${v.name} steps in. Doesn't say anything.`, 'They step in. Very close behind you.']), 'voice');
+  }
+}
+function afterClose() {
+  if (S.inside) {
+    const m = S.inside; S.inside = null; G.letIn++;
+    let who = '';
+    if (S.riders.length) { const i = m.follower ? S.riders.length - 1 : rand(S.riders.length); who = S.riders.splice(i, 1)[0].name; }
+    hurt(m.follower
+      ? `Something drops from the ceiling of the car. The lights die. When they come back, ${who} is gone.`
+      : who ? `The thing behind you unfolds. The lights die. When they come back, ${who} is gone, and so is it.` : 'The thing behind you unfolds. The lights die. When they come back, it is gone.');
+    if (mode !== 'play') return;
+  }
+  startDescend();
+}
+function hurt(msg) { S.nerve--; S.scare = 1; S.shake = 1.2; S.red = 1; sfx.scare(); say(msg, 'bad'); checkEnd(); }
+function checkEnd() {
+  if (mode === 'play' && S.nerve <= 0) failNight('You did not make it to the lobby.', 'Car No. 2 arrived at the lobby at dawn with the doors open. Nobody was inside. The floor was very clean.');
+}
+function lobby() {
+  S.phase = 'lobby'; S.phaseT = 0; S.doorTarget = 1; S.theme = 'lobby'; S.visitor = null;
+  sfx.ding(); sfx.door();
+  S.riders.forEach((r, i) => { r.z = 0.06 + i * 0.03; r.x = (i % 2 ? 1 : -1) * (20 + (i * 17) % 60); r.phase = Math.random() * 6; });
+  const n = S.riders.length;
+  if (n < N().quota) say(`Lobby. You brought ${n} down. Management needed ${N().quota}.`, 'bad');
+  else say(`Lobby. The doors open on warm light. ${n} people walk out ahead of you.`, 'good');
+}
+function goB() {
+  if (S.phase !== 'choice') return;
+  $('choice').classList.remove('show');
+  S.phase = 'bdown'; S.phaseT = 0; S.doorTarget = 0; sfx.door(); sfx.sting();
+  say('You press B. The doors close on the lobby lights, and the car keeps going down.', 'bad');
+}
+function stepOut() { if (S.phase !== 'choice') return; $('choice').classList.remove('show'); nightDone(); }
+
+/* ---------- update ---------- */
+function update(dt) {
+  decay(dt);
+  if (mode !== 'play') { if (AC && motorG) motorG.gain.setTargetAtTime(0, AC.currentTime, 0.1); return; }
+  S.noiseClick = Math.max(0, S.noiseClick - dt * 2.2);
+  S.noise = Math.max(readMic(), S.noiseClick);
+  S.screamCd = Math.max(0, S.screamCd - dt);
+  const v = S.visitor;
+  const threat = (v && !v.human && v.z < 0.6) || S.roof || S.scare > 0 || S.inside;
+  if (micOn && threat && micLevel > 0.85 && S.screamCd <= 0) { G.screams++; S.screamCd = 2; }
+
+  const ds = dt / 0.75;
+  if (S.door < S.doorTarget) S.door = Math.min(S.doorTarget, S.door + ds);
+  else if (S.door > S.doorTarget) S.door = Math.max(S.doorTarget, S.door - ds);
+  S.phaseT += dt;
+  let running = false;
+
+  switch (S.phase) {
+    case 'start': if (S.phaseT > 0.6) { S.floor = N().floors; arrive(); } break;
+    case 'open': updateOpen(dt); break;
+    case 'closing': {
+      if (v && !v.boarded && v.z > 0.05 && S.door > 0.2) advanceVisitor(v, dt);
+      if (S.door <= 0) afterClose();
+      break;
+    }
+    case 'descend': running = updateDescend(dt); break;
+    case 'lobby': updateLobby(dt); break;
+    case 'bdown':
+      if (S.door <= 0) { running = !S.inB; S.bT += dt; if (S.bT > 2.2 && !S.inB) { S.inB = true; S.bEnvelope = true; S.floor = 0; S.doorTarget = 1; sfx.whisper(); G.bVisits++; G.money += 40; sfx.coin(); say('B. A dark, wet room that should not exist. When you look down, there is an envelope on the floor of the car. It is warm. (+$40)', 'bad'); } }
+      if (S.inB && S.door >= 1 && S.bT > 6) { S.bT = -99; nightDone(); }
+      if (S.inB) S.bT += dt;
+      break;
+  }
+  if (AC && motorG) motorG.gain.setTargetAtTime(running ? 0.3 : 0, AC.currentTime, 0.12);
+  hud();
+}
+function advanceVisitor(v, dt) {
+  let speed = 1;
+  if (v.kind === 'brute' && S.noise > 0.5) { if (!v.heard) { v.heard = true; say('It heard you. It breaks into a run.', 'bad'); sfx.thump(0.7, v.x / 80); } v.rush = 1.2; }
+  v.rush = Math.max(0, v.rush - dt); if (v.rush > 0) speed *= 2.2;
+  if (v.kind === 'jerk') { v.jt += dt; const cyc = v.jt % 0.75; speed *= cyc < 0.22 ? 3.4 : 0; }
+  const dz = dt * speed * (v.z0 - 0.05) / v.dur;
+  v.z = Math.max(0.05, v.z - dz);
+  const gaitRate = v.kind === 'brute' ? 7 : v.kind === 'lunger' ? 16 : 9.5;
+  if (speed > 0 && v.kind !== 'glide') v.phase += dt * gaitRate * Math.min(speed, 1.6);
+  if (v.follower) v.follower.z = Math.max(v.z + 0.12, v.follower.z - dz * 1.02);
+  const stepN = Math.floor(v.phase / Math.PI);
+  if (stepN !== v.lastStep) {
+    v.lastStep = stepN;
+    if (v.kind !== 'glide' && v.kind !== 'silent' && v.kind !== 'lunger') {
+      const vol = 0.1 + (1 - v.z) * 0.45;
+      sfx.step(v.kind === 'brute' ? vol * 1.6 : vol, v.x / 80 * (1 - v.z * 0.5), v.kind === 'brute');
+    }
+  }
+  if (!v.spoke && v.z < 0.5) {
+    v.spoke = true;
+    if (v.human && Math.random() < 0.75) say(`"${pick(HUMAN_LINES)}"`, 'voice', 1);
+    else if (!v.human && v.kind !== 'brute' && v.kind !== 'lunger' && Math.random() < 0.4) say(`"${pick(MON_LINES)}"`, 'voice', 2);
+  }
+}
+function updateOpen(dt) {
+  if (S.door < 1) return;
+  const v = S.visitor;
+  if (!v) { if (S.phaseT > S.autoClose + 0.75) { say(pick(['Nobody. The doors slide shut.', 'An empty hallway. The doors close by themselves.', 'Nobody there. Just the hum of the lights.']), 'sys'); closeDoor(true); } return; }
+  if (v.boarded) { if (S.phaseT - v.boardAt > 0.7) closeDoor(true); return; }
+  if (S.phaseT < 0.75 + v.delay) return;
+  if (!v.seen) { v.seen = true; if (v.kind === 'lunger') { sfx.stab(); S.shake = 0.4; } else if (v.kind === 'brute') sfx.thump(0.5, v.x / 80); }
+  advanceVisitor(v, dt);
+  if (v.z <= 0.05) board(v);
+}
+function updateDescend(dt) {
+  if (S.roof) {
+    const r = S.roof;
+    if (S.descT < S.descDur * 0.4) { S.descT += dt; return true; }
+    r.t += dt;
+    if (!r.landed) { r.landed = true; sfx.roof(); S.shake = 0.9; S.dark = 1; say('Something lands on the roof of the car. The car jolts to a stop. Don\'t. Make. A sound.', 'bad'); }
+    if (r.t > 1.4 && S.noise > 0.5) { S.roof = null; hurt('It heard you. The ceiling panel tears open and something reaches down.'); return false; }
+    if (r.t > r.dur + 1.4) { S.roof = null; S.dark = 0; noise(0.5, 200, 0.3); say('The weight on the roof shifts, then is gone. The car starts moving again.', 'sys'); }
+    return false;
+  }
+  S.descT += dt;
+  if (S.face && !S.face.done && S.descT > S.face.at) { S.face.done = true; S.face.t = 0; sfx.stab(); S.shake = 0.3; }
+  if (S.face && S.face.done) S.face.t += dt;
+  if (S.descT >= S.descDur) {
+    S.floor--; G.floors++;
+    if (S.floor <= 1) { S.floor = 1; lobby(); } else arrive();
+    return false;
+  }
+  return true;
+}
+function updateLobby(dt) {
+  if (S.door < 1) return;
+  S.lobbyT += dt;
+  S.riders.forEach(r => { r.z = Math.min(1.2, r.z + dt * 0.18); r.phase += dt * 9; });
+  if (S.lobbyT > 3.2 && S.phase === 'lobby') {
+    if (S.riders.length < N().quota) { failNight('Not enough.', `You brought ${S.riders.length} people down. Management needed ${N().quota}. The others are still up there, on their floors, waiting for a lift that isn't coming.`); return; }
+    lastRescued = S.riders.length; G.rescued += S.riders.length; G.money += 20 * S.riders.length;
+    if (N().B) { S.phase = 'choice'; $('choice').classList.add('show'); sfx.whisper(); say('Below the lobby button, a B you have never seen before is glowing.', 'bad'); }
+    else { S.phase = 'done'; setTimeout(nightDone, 400); }
+  }
+}
+function decay(dt) {
+  if (!S) return;
+  S.shake = Math.max(0, S.shake - dt * 1.5); S.scare = Math.max(0, S.scare - dt * 1.1); S.red = Math.max(0, S.red - dt * 0.6);
+}
+
+/* ---------- HUD ---------- */
+function portrait(p, w, h) {
+  const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2; const x = c.getContext('2d'); x.scale(2, 2);
+  x.fillStyle = '#3a4448'; x.fillRect(0, 0, w, h);
+  x.fillStyle = p.coat; x.beginPath(); x.ellipse(w / 2, h + 4, w * 0.45, h * 0.32, 0, 0, 7); x.fill();
+  x.fillStyle = p.skin; x.beginPath(); x.ellipse(w / 2, h * 0.45, w * 0.24, h * 0.23, 0, 0, 7); x.fill();
+  x.fillStyle = p.hair; x.beginPath(); x.ellipse(w / 2, h * 0.36, w * 0.26, h * 0.15, 0, Math.PI, 0); x.fill();
+  if (p.hat) { x.fillStyle = '#151515'; x.fillRect(w * 0.28, h * 0.12, w * 0.44, h * 0.14); x.fillRect(w * 0.18, h * 0.24, w * 0.64, h * 0.04); }
+  x.fillStyle = '#1a1210'; x.fillRect(w * 0.4, h * 0.44, 2, 2); x.fillRect(w * 0.56, h * 0.44, 2, 2);
+  c.title = p.name; return c;
+}
+function renderMemo() {
+  $('memo').innerHTML = `<b>NIGHT ${G.night} MEMO</b><br>` + rulesFor(G.night).map(o => `<span class="${o.isNew ? 'new' : ''}">· ${o.r}</span>`).join('<br>');
+  $('fake').style.display = G.night === 5 ? 'block' : 'none';
+}
+function hud() {
+  if (!S) return;
+  $('hNight').textContent = G.night;
+  const fl = S.phase === 'descend' ? Math.max(1, Math.ceil(S.floor - S.descT / S.descDur)) : S.floor;
+  $('hFloor').textContent = S.inB ? 'B' : S.phase === 'start' ? '–' : fl;
+  $('hNerve').textContent = '●'.repeat(Math.max(0, S.nerve)) + '○'.repeat(3 - Math.max(0, S.nerve));
+  $('hMoney').textContent = '$' + G.money;
+  $('meterLbl').textContent = micOn ? 'MIC' : 'NOISE';
+  const mi = $('meter').firstElementChild; mi.style.width = (S.noise * 100) + '%'; mi.style.background = S.noise > 0.5 ? '#ff4a3a' : '#7fbf6a';
+  $('meterWrap').classList.toggle('listen', !!(S.roof || (S.visitor && S.visitor.kind === 'brute' && S.phase === 'open')));
+  $('qNum').textContent = `${S.riders.length} / ${N().quota}`;
+  $('quota').classList.toggle('met', S.riders.length >= N().quota);
+  $('closeBtn').classList.toggle('dim', S.phase !== 'open');
+  const key = S.riders.map(r => r.name + r.coat).join('|');
+  if (key !== S.ridersKey) { S.ridersKey = key; const box = $('riders'); box.innerHTML = ''; S.riders.forEach(r => box.appendChild(portrait(r, 38, 46))); if (!S.riders.length) box.innerHTML = '<span style="padding-top:14px">nobody yet</span>'; }
+}
+
+/* ---------- drawing ---------- */
+function rr(x, y, w, h, r) { X.beginPath(); X.moveTo(x + r, y); X.arcTo(x + w, y, x + w, y + h, r); X.arcTo(x + w, y + h, x, y + h, r); X.arcTo(x, y + h, x, y, r); X.arcTo(x, y, x + w, y, r); X.closePath(); }
+const proj = (x, y, z) => { const s = 1 / (1 + z * 2.8); return [VX + (x - VX) * s, VY + (y - VY) * s, s]; };
+function quad(a, b, c, d, fill) { X.beginPath(); X.moveTo(a[0], a[1]); X.lineTo(b[0], b[1]); X.lineTo(c[0], c[1]); X.lineTo(d[0], d[1]); X.closePath(); X.fillStyle = fill; X.fill(); }
+function srand(seed) { let s = seed * 9301 + 49297; return () => { s = (s * 9301 + 49297) % 233280; return s / 233280; }; }
+const THEMES = {
+  service:    { floor: [40, 38, 34], wl: [58, 56, 50], wr: [50, 48, 43], ceil: [20, 20, 18], light: '#f0c878', glow: 'rgba(240,200,120,', amb: 0.28 },
+  clinic:     { floor: [62, 72, 68], wl: [112, 134, 122], wr: [98, 118, 106], ceil: [60, 70, 66], light: '#d8f0f0', glow: 'rgba(200,240,240,', amb: 0.26 },
+  hotel:      { floor: [86, 18, 22], wl: [92, 70, 50], wr: [80, 60, 42], ceil: [40, 30, 22], light: '#ffd08a', glow: 'rgba(255,200,130,', amb: 0.3 },
+  office:     { floor: [66, 68, 74], wl: [128, 128, 120], wr: [114, 114, 106], ceil: [96, 96, 92], light: '#f4f4e8', glow: 'rgba(240,240,230,', amb: 0.22 },
+  flooded:    { floor: [18, 26, 30], wl: [48, 56, 54], wr: [40, 48, 46], ceil: [18, 20, 20], light: '#a8d0d0', glow: 'rgba(170,210,210,', amb: 0.36 },
+  apartments: { floor: [78, 56, 36], wl: [104, 94, 76], wr: [92, 82, 66], ceil: [56, 52, 42], light: '#ffe0a0', glow: 'rgba(255,220,160,', amb: 0.28 },
+  lobby:      { floor: [120, 112, 100], wl: [150, 130, 100], wr: [138, 120, 92], ceil: [90, 80, 64], light: '#fff0c8', glow: 'rgba(255,240,200,', amb: 0.12 }
+};
+function drawPerson(p, cx, fy, k, o = {}) {
+  const h = 330 * p.scale * k, u = h / 330;
+  const ph = p.phase || 0, walking = !o.still && p.kind !== 'glide';
+  const bob = walking ? Math.abs(Math.sin(ph)) * 4 * u : 0, sway = walking ? Math.sin(ph) * 3 * u : 0;
+  const lift1 = walking ? Math.max(0, Math.sin(ph)) * 9 * u : 0, lift2 = walking ? Math.max(0, -Math.sin(ph)) * 9 * u : 0;
+  if (!o.noShadow && !p.noShadow) {
+    if (o.water) { X.save(); X.globalAlpha = 0.33; X.translate(0, fy * 2); X.scale(1, -1); drawPerson(p, cx, fy, k, { noShadow: true, still: o.still, back: o.back }); X.restore(); }
+    else { X.fillStyle = 'rgba(0,0,0,0.5)'; X.beginPath(); X.ellipse(cx + 12 * u, fy, 70 * u, 12 * u, 0, 0, 7); X.fill(); }
+  }
+  const by = fy - bob, bx = cx + sway;
+  X.fillStyle = '#18181c'; X.fillRect(bx - 30 * u, by - h * 0.27, 22 * u, h * 0.27 - lift1); X.fillRect(bx + 8 * u, by - h * 0.27, 22 * u, h * 0.27 - lift2);
+  X.fillStyle = '#0c0c0c'; rr(bx - 34 * u, by - 8 * u - lift1, 28 * u, 9 * u, 3 * u); X.fill(); rr(bx + 6 * u, by - 8 * u - lift2, 28 * u, 9 * u, 3 * u); X.fill();
+  const sy = by - h * 0.78, hy = by - h * 0.22;
+  X.fillStyle = p.coat; X.beginPath();
+  X.moveTo(bx - 40 * u, sy); X.quadraticCurveTo(bx - 66 * u, sy + 4 * u, bx - 64 * u, sy + 30 * u);
+  X.lineTo(bx - 58 * u, hy); X.lineTo(bx + 58 * u, hy); X.lineTo(bx + 64 * u, sy + 30 * u);
+  X.quadraticCurveTo(bx + 66 * u, sy + 4 * u, bx + 40 * u, sy); X.closePath(); X.fill();
+  // arms
+  const handY = p.longArms ? by - h * 0.1 : by - h * 0.42, aSw = walking ? Math.sin(ph) * 5 * u : 0;
+  X.fillStyle = 'rgba(0,0,0,0.28)'; X.fillRect(bx - 70 * u, sy + 22 * u, 14 * u, handY - sy - 22 * u); X.fillRect(bx + 56 * u, sy + 22 * u, 14 * u, handY - sy - 22 * u);
+  X.fillStyle = p.coat; X.fillRect(bx - 69 * u, sy + 22 * u, 12 * u, handY - sy - 26 * u); X.fillRect(bx + 57 * u, sy + 22 * u, 12 * u, handY - sy - 26 * u);
+  X.fillStyle = p.skin; X.beginPath(); X.ellipse(bx - 63 * u, handY + aSw, 7 * u, 9 * u, 0, 0, 7); X.ellipse(bx + 63 * u, handY - aSw, 7 * u, 9 * u, 0, 0, 7); X.fill();
+  if (p.longArms) { X.ellipse(bx - 63 * u, handY + 10 * u, 4 * u, 10 * u, 0, 0, 7); X.fill(); }
+  if (!o.back) {
+    X.fillStyle = '#d8d2c4'; X.beginPath(); X.moveTo(bx - 16 * u, sy); X.lineTo(bx + 16 * u, sy); X.lineTo(bx, sy + 40 * u); X.closePath(); X.fill();
+    X.fillStyle = '#4a1e1e'; X.beginPath(); X.moveTo(bx - 4 * u, sy + 6 * u); X.lineTo(bx + 4 * u, sy + 6 * u); X.lineTo(bx, sy + 36 * u); X.closePath(); X.fill();
+  }
+  X.fillStyle = p.skin; X.fillRect(bx - 9 * u, sy - 14 * u, 18 * u, 16 * u);
+  // head
+  const r = 30 * u, neckY = sy - 8 * u;
+  X.save(); X.translate(bx, neckY); X.rotate(p.tilt || 0); X.translate(0, -r * 1.1);
+  if (o.back) {
+    X.fillStyle = p.hair; X.beginPath(); X.ellipse(0, 0, r * 0.92, r, 0, 0, 7); X.fill();
+  } else {
+    X.fillStyle = p.skin; X.beginPath(); X.ellipse(0, 0, r * 0.9, r, 0, 0, 7); X.fill();
+    X.fillStyle = p.hair; X.beginPath(); X.ellipse(0, -r * 0.35, r * 0.95, r * 0.7, 0, Math.PI, 0); X.fill();
+    if (o.reveal) {
+      X.fillStyle = '#000'; X.beginPath(); X.ellipse(-10 * u, -1 * u, 6 * u, 7 * u, 0, 0, 7); X.ellipse(10 * u, -1 * u, 6 * u, 7 * u, 0, 0, 7); X.fill();
+      X.beginPath(); X.ellipse(0, 15 * u, 14 * u, 5 * u, 0, 0, 7); X.fill();
+      X.fillStyle = '#d8d0b0'; for (let i = -3; i <= 3; i++) X.fillRect(i * 3.6 * u - 1 * u, 12 * u, 2 * u, 3 * u);
+    } else {
+      X.fillStyle = '#1a1210'; X.beginPath(); X.arc(-10 * u, 0, 2.8 * u, 0, 7); X.arc(10 * u, 0, 2.8 * u, 0, 7); X.fill();
+      X.strokeStyle = 'rgba(40,20,15,0.7)'; X.lineWidth = 1.5 * u; X.beginPath(); X.moveTo(-7 * u, 14 * u); X.lineTo(7 * u, 14 * u); X.stroke();
+    }
+  }
+  if (p.hat) { X.fillStyle = '#151515'; X.fillRect(-r * 0.85, -r * 1.35, r * 1.7, r * 0.85); X.beginPath(); X.ellipse(0, -r * 0.5, r * 1.4, r * 0.22, 0, 0, 7); X.fill(); }
+  X.restore();
+}
+function drawBrute(v, cx, fy, s, time) {
+  const u = s * 1.25, ph = v.phase, bob = Math.abs(Math.sin(ph)) * 6 * u, by = fy - bob;
+  X.fillStyle = 'rgba(0,0,0,0.55)'; X.beginPath(); X.ellipse(cx, fy, 110 * u, 16 * u, 0, 0, 7); X.fill();
+  X.strokeStyle = '#3a3630'; X.lineWidth = 8 * u; X.beginPath(); X.moveTo(cx + 80 * u, by - 190 * u); X.lineTo(cx + 150 * u, fy + 2); X.stroke();
+  X.fillStyle = '#1e1a16'; X.fillRect(cx - 50 * u, by - 110 * u, 36 * u, 110 * u); X.fillRect(cx + 14 * u, by - 110 * u, 36 * u, 110 * u);
+  X.fillStyle = '#4a3c30'; X.beginPath(); X.ellipse(cx, by - 220 * u, 110 * u, 130 * u, 0, 0, 7); X.fill();
+  X.fillStyle = '#3a2e24'; X.fillRect(cx - 120 * u, by - 290 * u, 40 * u, 170 * u); X.fillRect(cx + 80 * u, by - 290 * u, 40 * u, 110 * u);
+  X.fillStyle = '#b8a888'; X.beginPath(); X.ellipse(cx - 5 * u, by - 355 * u, 48 * u, 56 * u, 0.15, 0, 7); X.fill();
+  X.strokeStyle = '#6a5a40'; X.lineWidth = 2 * u; X.beginPath(); X.moveTo(cx - 40 * u, by - 320 * u); X.lineTo(cx + 35 * u, by - 315 * u); X.stroke();
+  X.fillStyle = '#000'; X.beginPath(); X.arc(cx - 20 * u, by - 360 * u, 7 * u, 0, 7); X.arc(cx + 14 * u, by - 357 * u, 7 * u, 0, 7); X.fill();
+  X.strokeStyle = '#3a2a1a'; X.lineWidth = 1.5 * u; for (let i = -3; i <= 3; i++) { X.beginPath(); X.moveTo(cx + i * 8 * u, by - 335 * u); X.lineTo(cx + i * 8 * u, by - 325 * u); X.stroke(); }
+}
+function drawCrawler(cx, y, s, time, ceiling, pale) {
+  const dir = ceiling ? -1 : 1;
+  X.strokeStyle = pale ? '#c8c0b0' : '#b8b0a0'; X.lineCap = 'round';
+  for (let i = 0; i < 4; i++) {
+    const side = i < 2 ? -1 : 1, ph = time * 8 + i * 1.6, kx = cx + side * (60 + (i % 2) * 30) * s, ky = y - dir * 40 * s + Math.sin(ph) * 6 * s;
+    X.lineWidth = 7 * s; X.beginPath(); X.moveTo(cx + side * 20 * s, y); X.lineTo(kx, ky); X.lineTo(kx + side * 30 * s, y + dir * 18 * s); X.stroke();
+  }
+  X.fillStyle = pale ? '#d8d0c0' : '#c8c0b0'; X.beginPath(); X.ellipse(cx, y, 40 * s, 22 * s, 0, 0, 7); X.fill();
+  X.beginPath(); X.ellipse(cx, y + dir * 18 * s, 18 * s, 20 * s, 0, 0, 7); X.fill();
+  X.fillStyle = '#000'; X.beginPath(); X.arc(cx - 6 * s, y + dir * 20 * s, 3.5 * s, 0, 7); X.arc(cx + 6 * s, y + dir * 20 * s, 3.5 * s, 0, 7); X.fill();
+  X.beginPath(); X.ellipse(cx, y + dir * 30 * s, 6 * s, 3 * s, 0, 0, 7); X.fill();
+}
+function drawCorridor(time) {
+  const th = THEMES[S.theme], f = S.floor, night = G.night, R = srand(f * 31 + night * 7);
+  const dk = S.theme === 'lobby' ? 1 : 1 - (night - 1) * 0.07;
+  const col = c => `rgb(${Math.round(c[0] * dk)},${Math.round(c[1] * dk)},${Math.round(c[2] * dk)})`;
+  X.fillStyle = '#080807'; X.fillRect(FX, FY, FW, FH);
+  const far = [proj(FX, FY, 1), proj(FX + FW, FY, 1), proj(FX + FW, FY + FH, 1), proj(FX, FY + FH, 1)];
+  quad([FX, FY + FH], [FX + FW, FY + FH], far[2], far[3], col(th.floor));
+  X.strokeStyle = 'rgba(0,0,0,0.3)'; X.lineWidth = 1;
+  for (let z = 0.05; z < 1; z += 0.08) { const a = proj(FX, FY + FH, z), b = proj(FX + FW, FY + FH, z); X.beginPath(); X.moveTo(a[0], a[1]); X.lineTo(b[0], b[1]); X.stroke(); }
+  if (S.theme === 'hotel') { const a = proj(VX - 70, FY + FH, 0), b = proj(VX + 70, FY + FH, 0), c = proj(VX + 70, FY + FH, 1), d = proj(VX - 70, FY + FH, 1); quad(a, b, c, d, 'rgba(120,20,25,0.6)'); }
+  quad([FX, FY], [FX + FW, FY], far[1], far[0], col(th.ceil));
+  quad([FX, FY], far[0], far[3], [FX, FY + FH], col(th.wl));
+  quad([FX + FW, FY], far[1], far[2], [FX + FW, FY + FH], col(th.wr));
+  if (S.theme === 'clinic' || S.theme === 'office') { // wainscot
+    [FX, FX + FW].forEach(x => quad(proj(x, FY + 300, 0), proj(x, FY + 300, 1), proj(x, FY + FH, 1), proj(x, FY + FH, 0), 'rgba(0,0,0,0.18)'));
+  }
+  // doors along walls
+  [[0.2, 0], [0.5, 0], [0.8, 0], [0.32, 1], [0.65, 1]].forEach(([z, side]) => {
+    const x = side ? FX + FW : FX, z2 = z + 0.07;
+    quad(proj(x, FY + 130, z), proj(x, FY + 130, z2), proj(x, FY + FH, z2), proj(x, FY + FH, z), S.theme === 'lobby' ? '#5a4630' : '#1c1814');
+    if (S.theme === 'apartments' || S.theme === 'hotel') { const [nx, ny, ns] = proj(x, FY + 160, z + 0.035); X.fillStyle = '#c8a860'; X.fillRect(nx - 4 * ns, ny, 8 * ns, 5 * ns); }
+  });
+  // stains
+  for (let i = 0; i < 2 + night * 2; i++) {
+    const z = R() * 0.85, side = R() < 0.5 ? FX : FX + FW, yy = FY + 120 + R() * 260; const [sx, sy, ss] = proj(side, yy, z);
+    X.fillStyle = S.theme === 'lobby' ? 'rgba(0,0,0,0)' : 'rgba(20,14,8,0.35)'; X.beginPath(); X.ellipse(sx + (side === FX ? 4 : -4), sy, 9 * ss * (1 + R()), 30 * ss * (1 + R()), 0, 0, 7); X.fill();
+  }
+  // props
+  if (S.theme === 'service') { X.strokeStyle = '#2a2824'; [[FX, 115, 10], [FX, 140, 6], [FX + FW, 125, 12]].forEach(([x, y, w]) => { const a = proj(x, FY + y - 90 + 90, 0), b = proj(x, FY + y - 90 + 90, 1); X.lineWidth = w * a[2]; X.beginPath(); X.moveTo(a[0], a[1]); X.lineTo(b[0], b[1]); X.stroke(); }); }
+  if (S.theme === 'clinic') { const [wx, wy, ws] = proj(FX + 50, FY + FH, 0.45); X.strokeStyle = '#1a1a1a'; X.lineWidth = 3 * ws; X.beginPath(); X.arc(wx, wy - 30 * ws, 28 * ws, 0, 7); X.stroke(); X.beginPath(); X.moveTo(wx - 20 * ws, wy - 60 * ws); X.lineTo(wx - 20 * ws, wy - 110 * ws); X.moveTo(wx - 20 * ws, wy - 70 * ws); X.lineTo(wx + 25 * ws, wy - 70 * ws); X.stroke(); }
+  if (S.theme === 'office') { [FX, FX + FW].forEach(x => { for (let z = 0.15; z < 0.8; z += 0.22) quad(proj(x + (x === FX ? 40 : -40), FY + 330, z), proj(x + (x === FX ? 40 : -40), FY + 330, z + 0.15), proj(x + (x === FX ? 40 : -40), FY + FH, z + 0.15), proj(x + (x === FX ? 40 : -40), FY + FH, z), 'rgba(70,72,78,0.85)'); }); }
+  X.fillStyle = S.theme === 'lobby' ? '#fff4d0' : '#050505';
+  X.fillRect(far[0][0], far[0][1], far[1][0] - far[0][0], far[3][1] - far[0][1]);
+  X.fillStyle = S.theme === 'lobby' ? 'rgba(60,160,60,0.9)' : 'rgba(200,40,30,0.55)'; X.font = 'bold 9px Courier New'; X.textAlign = 'center'; X.fillText('EXIT', VX, far[0][1] + 12);
+  // ceiling lights
+  const lights = [0.1, 0.3, 0.52, 0.78];
+  lights.forEach((z, i) => {
+    const broken = (i + f) % 5 === 0 && night >= 2 ? Math.sin(time * 13 + i) > 0 : (i === 3 && night >= 4);
+    const a = proj(VX - 40, FY, z), b = proj(VX + 40, FY, z), c = proj(VX + 40, FY, z + 0.05), d = proj(VX - 40, FY, z + 0.05);
+    quad(a, b, c, d, broken ? '#2a2a26' : th.light);
+    if (!broken) { const [gx, gy, gs] = proj(VX, FY + FH, z + 0.03); const g = X.createRadialGradient(gx, gy, 1, gx, gy, 150 * gs); g.addColorStop(0, th.glow + '0.22)'); g.addColorStop(1, th.glow + '0)'); X.fillStyle = g; X.beginPath(); X.ellipse(gx, gy, 160 * gs, 40 * gs, 0, 0, 7); X.fill(); }
+  });
+  const n = proj(FX, FY + 160, 0.06);
+  X.fillStyle = S.theme === 'lobby' ? '#3a2a1a' : '#d8d0b0'; X.font = `bold ${Math.round(56 * n[2])}px Courier New`; X.textAlign = 'left';
+  X.fillText(S.theme === 'lobby' ? 'L' : f, n[0] + 8, n[1]);
+  if (N().sealed.includes(f) && S.theme !== 'lobby') { X.strokeStyle = '#c8a040'; X.lineWidth = 7; [[230], [300]].forEach(([yy]) => { const a = proj(FX, yy, 0.25), b = proj(FX + FW, yy + 40, 0.25); X.beginPath(); X.moveTo(a[0], a[1]); X.lineTo(b[0], b[1]); X.stroke(); }); }
+  if (S.theme === 'flooded') { X.fillStyle = 'rgba(120,170,180,0.08)'; for (let i = 0; i < 6; i++) { const [rx, ry, rs] = proj(FX + 60 + i * 60, FY + FH, 0.1 + ((time * 0.05 + i * 0.17) % 0.9)); X.beginPath(); X.ellipse(rx, ry, 40 * rs, 4 * rs, 0, 0, 7); X.fill(); } }
+}
+function drawVisitor(time) {
+  const v = S.visitor; if (!v || v.boarded || !v.seen) return;
+  const water = S.theme === 'flooded';
+  if (v.follower) { const [fx, fy, fs] = proj(VX + v.x, FY + 6, v.follower.z); drawCrawler(fx, fy + 22 * fs, fs, time, true, false); }
+  const [x, y, s] = proj(VX + v.x, 505, v.z);
+  if (v.kind === 'brute') drawBrute(v, x, y, s, time);
+  else if (v.kind === 'lunger') drawCrawler(x, y - 25 * s, s * 1.7, time * 1.6, false, true);
+  else {
+    const reveal = !v.human && v.z < 0.2;
+    let jx = 0; if (v.kind === 'jerk' && Math.random() < 0.08) jx = (Math.random() - 0.5) * 8;
+    drawPerson(v, x + jx, y, s, { water, reveal });
+  }
+}
+function drawLobbyRiders(time) {
+  const list = [...S.riders].sort((a, b) => b.z - a.z);
+  list.forEach(r => { if (r.z > 1.1) return; const [x, y, s] = proj(VX + r.x, 505, r.z); drawPerson(r, x, y, s, { back: true }); });
+}
+function drawB(time) {
+  X.fillStyle = '#020202'; X.fillRect(FX, FY, FW, FH);
+  const far = [proj(FX, FY, 1), proj(FX + FW, FY, 1), proj(FX + FW, FY + FH, 1), proj(FX, FY + FH, 1)];
+  quad([FX, FY + FH], [FX + FW, FY + FH], far[2], far[3], '#0c0906');
+  quad([FX, FY], far[0], far[3], [FX, FY + FH], '#0a0807');
+  quad([FX + FW, FY], far[1], far[2], [FX + FW, FY + FH], '#080605');
+  const R = srand(77);
+  X.fillStyle = 'rgba(40,60,50,0.25)';
+  for (let i = 0; i < 18; i++) { const [x, y, s] = proj(FX + R() * FW, FY + 80 + R() * 330, R()); X.beginPath(); X.ellipse(x, y, 30 * s, 12 * s, 0, 0, 7); X.fill(); }
+  X.shadowColor = '#e8d23a'; X.shadowBlur = 8; X.fillStyle = '#d8c84a';
+  for (let i = 0; i < 16; i++) {
+    const z = 0.45 + R() * 0.55, [x, y, s] = proj(FX + 40 + R() * (FW - 80), FY + 140 + R() * 200, z);
+    if (Math.sin(time * (0.7 + i * 0.13) + i) > -0.6) { X.beginPath(); X.arc(x - 4 * s, y, 3 * s, 0, 7); X.arc(x + 4 * s, y, 3 * s, 0, 7); X.fill(); }
+  }
+  X.shadowBlur = 0;
+}
+function drawShaft(time) {
+  X.fillStyle = '#040404'; X.fillRect(FX, FY, FW, FH);
+  const pos = S.floor - (S.phase === 'descend' ? S.descT / S.descDur : S.phase === 'bdown' ? S.bT / 2.2 : 0);
+  const off = ((-pos * 430) % 215 + 215) % 215;
+  X.fillStyle = '#16140f';
+  for (let y = -215; y < FH + 215; y += 215) X.fillRect(FX, FY + y + off, FW, 26);
+  X.strokeStyle = '#1e1c18'; X.lineWidth = 4; [VX - 120, VX + 120].forEach(x => { X.beginPath(); X.moveTo(x, FY); X.lineTo(x, FY + FH); X.stroke(); });
+  if (S.face && S.face.done && S.face.t < 0.9) {
+    const wx = S.face.side ? 540 : 360, wy = 240, fade = Math.min(1, S.face.t * 8);
+    X.globalAlpha = fade;
+    X.fillStyle = '#1a1a1a'; for (let i = -5; i <= 5; i++) X.fillRect(wx + i * 9, wy - 80, 4, 150 + Math.abs(i) * 6);
+    const fg = X.createRadialGradient(wx - 10, wy - 20, 10, wx, wy, 80); fg.addColorStop(0, '#a8aca4'); fg.addColorStop(1, '#4a4e48');
+    X.fillStyle = fg; X.beginPath(); X.moveTo(wx - 40, wy - 60); X.quadraticCurveTo(wx, wy - 85, wx + 40, wy - 60); X.quadraticCurveTo(wx + 50, wy + 10, wx + 22, wy + 70); X.quadraticCurveTo(wx, wy + 82, wx - 22, wy + 70); X.quadraticCurveTo(wx - 50, wy + 10, wx - 40, wy - 60); X.fill();
+    X.fillStyle = '#050505'; X.beginPath(); X.ellipse(wx - 17, wy - 14, 12, 9, 0.1, 0, 7); X.ellipse(wx + 17, wy - 14, 12, 9, -0.1, 0, 7); X.fill();
+    X.fillStyle = '#e8e8d8'; X.beginPath(); X.arc(wx - 15, wy - 14, 2, 0, 7); X.arc(wx + 19, wy - 14, 2, 0, 7); X.fill();
+    X.fillStyle = '#0a0606'; X.beginPath(); X.ellipse(wx, wy + 38, 9, 22, 0, 0, 7); X.fill();
+    X.fillStyle = 'rgba(30,30,28,0.5)'; X.fillRect(wx - 30, wy - 2, 8, 3); X.fillRect(wx + 22, wy - 2, 8, 3);
+    X.fillStyle = '#8a8c84'; [[-1, 1], [1, -1]].forEach(([d]) => { const hx = wx + d * 62; X.beginPath(); X.ellipse(hx, wy + 30, 15, 22, 0, 0, 7); X.fill(); for (let f = -2; f <= 2; f++) X.fillRect(hx + f * 6 - 2, wy - 8, 4, 22); });
+    X.globalAlpha = 1;
+  }
+}
+function drawDoors(time) {
+  const o = S.door * S.door * (3 - 2 * S.door), slide = o * 196;
+  X.save(); X.beginPath(); X.rect(FX, FY, FW, FH); X.clip();
+  const scratched = G.night >= 2;
+  [[FX - slide, 24, 197], [FX + FW / 2 + slide, 3, 176]].forEach(([px, w0, w1], side) => {
+    const g = X.createLinearGradient(px, 0, px + 200, 0);
+    g.addColorStop(0, '#5d5a52'); g.addColorStop(0.5, '#8a867c'); g.addColorStop(1, '#4f4c45');
+    X.beginPath(); X.rect(px, FY, 200, FH); X.rect(px + w0, 175, w1 - w0, 110); X.fillStyle = g; X.fill('evenodd');
+    // rust and grime
+    const R = srand(side * 13 + 5);
+    for (let i = 0; i < 18; i++) { X.fillStyle = `rgba(${80 + R() * 40},${40 + R() * 20},18,${0.06 + R() * 0.1})`; const sx = px + R() * 196, sy = FY + R() * FH * 0.8; X.fillRect(sx, sy, 1 + R() * 3, 30 + R() * 120); }
+    const bg = X.createLinearGradient(0, FY + FH - 90, 0, FY + FH); bg.addColorStop(0, 'rgba(60,35,15,0)'); bg.addColorStop(1, 'rgba(60,35,15,0.35)'); X.fillStyle = bg; X.fillRect(px, FY + FH - 90, 200, 90);
+    X.strokeStyle = 'rgba(0,0,0,0.55)'; X.lineWidth = 3; X.strokeRect(px + w0, 175, w1 - w0, 110);
+    X.fillStyle = 'rgba(160,190,210,0.07)'; X.fillRect(px + w0, 175, w1 - w0, 110);
+    X.strokeStyle = 'rgba(255,255,255,0.08)'; X.lineWidth = 6; X.beginPath(); X.moveTo(px + w0 + 20, 285); X.lineTo(px + w0 + 70, 175); X.stroke();
+    X.fillStyle = 'rgba(0,0,0,0.14)'; for (let y = FY + 320; y < FY + FH; y += 30) X.fillRect(px + 10, y, 180, 2);
+    if (scratched) { X.strokeStyle = 'rgba(30,20,15,0.5)'; X.lineWidth = 1.5; for (let i = 0; i < 4; i++) { X.beginPath(); X.moveTo(px + 60 + i * 9 + side * 40, 320); X.lineTo(px + 75 + i * 9 + side * 40, 440); X.stroke(); } }
+  });
+  if (S.riders.length && S.door < 0.4 && S.phase !== 'lobby') {
+    X.globalAlpha = 0.1 * (1 - S.door * 2.5);
+    S.riders.slice(-3).forEach((r, i) => drawPerson(r, 470 + (i - 1) * 90, 650, 1.1, { noShadow: true, still: true }));
+    X.globalAlpha = 1;
+  }
+  X.restore();
+  X.fillStyle = '#000'; X.fillRect(VX - 1, FY, 2, FH * (1 - o));
+}
+function drawCar(time) {
+  const g = X.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#221a14'); g.addColorStop(1, '#120d09');
+  X.fillStyle = g; X.fillRect(0, 0, W, H);
+  X.strokeStyle = 'rgba(0,0,0,0.45)'; X.lineWidth = 2;
+  for (let x = 30; x < FX - 30; x += 64) { X.strokeRect(x, 110, 48, 380); X.strokeRect(W - x - 48, 110, 48, 380); }
+  for (let i = 0; i < 26; i++) { X.fillStyle = `rgba(${60 + (i * 37) % 50},${30 + (i * 11) % 20},14,${0.08 + (i % 4) * 0.03})`; const gx = (i * 97) % 230, gw = 2 + (i % 3) * 2, gy = 120 + (i * 53) % 200; X.fillRect(gx, gy, gw, 60 + (i * 29) % 200); X.fillRect(W - 20 - (i * 83) % 230, gy + 20, gw, 50 + (i * 31) % 180); }
+  X.fillStyle = '#6a5030'; X.fillRect(0, 380, FX - 40, 8); X.fillRect(FX + FW + 100, 380, W, 8);
+  X.fillStyle = '#0c0907'; X.fillRect(0, 0, W, 18); X.fillStyle = 'rgba(255,240,200,0.05)'; X.fillRect(300, 0, 300, 18);
+  X.fillStyle = '#16120e'; X.fillRect(0, FY + FH, W, H - FY - FH);
+  X.fillStyle = '#34332f'; X.fillRect(FX - 22, FY - 18, FW + 44, FH + 18);
+  X.fillStyle = '#1e1d1a'; X.fillRect(FX - 8, FY - 6, FW + 16, FH + 6);
+  // side panel
+  const px = FX + FW + 30; rr(px, 170, 60, 230, 6); X.fillStyle = '#2a2824'; X.fill(); X.strokeStyle = '#151412'; X.lineWidth = 3; X.stroke();
+  rr(px + 8, 182, 44, 34, 3); X.fillStyle = '#0a0806'; X.fill();
+  const fl = !S ? '--' : S.inB ? 'B' : S.phase === 'start' ? '--' : String(S.phase === 'descend' ? Math.max(1, Math.ceil(S.floor - S.descT / S.descDur)) : S.floor).padStart(2, '0');
+  X.fillStyle = '#ff6a3a'; X.shadowColor = '#ff3a1a'; X.shadowBlur = 8; X.font = 'bold 22px Courier New'; X.textAlign = 'center'; X.fillText(fl, px + 30, 207); X.shadowBlur = 0;
+  for (let i = 0; i < 6; i++) { X.fillStyle = '#4a4740'; X.beginPath(); X.arc(px + 18 + (i % 2) * 24, 240 + Math.floor(i / 2) * 26, 8, 0, 7); X.fill(); }
+  X.fillStyle = '#e8702a'; X.beginPath(); X.arc(px + 42, 292, 8, 0, 7); X.fill();
+  const pressed = S && S.phase === 'closing' && S.phaseT < 0.25;
+  rr(px + 10, 330 + (pressed ? 2 : 0), 40, 24, 3); X.fillStyle = pressed ? '#a8a090' : '#c8c0b0'; X.fill();
+  X.fillStyle = '#2a2420'; X.font = 'bold 8px Courier New'; X.fillText('CLOSE', px + 30, 345 + (pressed ? 2 : 0));
+  if (S && S.bEnvelope) { X.save(); X.translate(330, 538); X.rotate(-0.2); X.fillStyle = '#c8b890'; X.fillRect(0, 0, 50, 26); X.restore(); }
+}
+function drawScare() {
+  X.fillStyle = `rgba(0,0,0,${Math.min(1, S.scare * 1.4)})`; X.fillRect(0, 0, W, H);
+  if (S.scare > 0.35) {
+    const cx = W / 2 + (Math.random() - 0.5) * 30, cy = H / 2 + (Math.random() - 0.5) * 30;
+    X.fillStyle = '#c8c2b0'; X.beginPath(); X.ellipse(cx, cy, 230, 290, 0, 0, 7); X.fill();
+    X.fillStyle = '#000'; X.beginPath(); X.ellipse(cx - 75, cy - 50, 42, 60, 0, 0, 7); X.ellipse(cx + 75, cy - 50, 42, 60, 0, 0, 7); X.fill();
+    X.beginPath(); X.ellipse(cx, cy + 130, 120, 110, 0, 0, 7); X.fill();
+    X.fillStyle = '#e8e0c8'; for (let i = 0; i < 12; i++) { const x = cx - 100 + i * 17; X.beginPath(); X.moveTo(x, cy + 50); X.lineTo(x + 8, cy + 95); X.lineTo(x + 16, cy + 50); X.fill(); }
+  }
+}
+function draw(time) {
+  if (!S || !G) { drawCar(time); X.fillStyle = '#050505'; X.fillRect(FX, FY, FW, FH); drawDoorsIdle(); return; }
+  X.save();
+  if (S.shake > 0) X.translate((Math.random() - 0.5) * 18 * S.shake, (Math.random() - 0.5) * 18 * S.shake);
+  drawCar(time);
+  X.save(); X.beginPath(); X.rect(FX, FY, FW, FH); X.clip();
+  if (S.phase === 'descend' || S.phase === 'start' || (S.phase === 'bdown' && !S.inB)) drawShaft(time);
+  else if (S.inB) drawB(time);
+  else {
+    drawCorridor(time);
+    if (S.phase === 'lobby' || S.phase === 'choice' || S.phase === 'done') drawLobbyRiders(time);
+    else drawVisitor(time);
+    const amb = THEMES[S.theme].amb + (S.theme === 'lobby' ? 0 : (G.night - 1) * 0.04);
+    X.fillStyle = `rgba(0,0,0,${amb})`; X.fillRect(FX, FY, FW, FH);
+    const v = S.visitor;
+    if (v && v.seen && !v.boarded && !v.human && v.z < 0.2 && v.kind !== 'brute' && v.kind !== 'lunger') { X.fillStyle = 'rgba(0,0,0,0.25)'; X.fillRect(FX, FY, FW, FH); }
+  }
+  X.restore();
+  drawDoors(time);
+  if (S.roof) { X.fillStyle = `rgba(0,0,0,${0.35 + Math.random() * 0.1})`; X.fillRect(0, 0, W, H); X.fillStyle = 'rgba(180,170,150,0.5)'; for (let i = 0; i < 30; i++) { const x = (i * 131 + time * 40) % W, y = ((i * 71) + time * 120 * (1 + i % 3)) % H; X.fillRect(x, y, 2, 2); } }
+  if (S.inside && S.phase === 'closing') { X.fillStyle = `rgba(100,0,0,${0.1 + Math.sin(time * 8) * 0.05})`; X.fillRect(0, 0, W, H); }
+  const vg = X.createRadialGradient(W / 2, H / 2, 200, W / 2, H / 2, 560); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, `rgba(0,0,0,${0.5 + G.night * 0.03})`);
+  X.fillStyle = vg; X.fillRect(0, 0, W, H);
+  if (S.red > 0) { X.fillStyle = `rgba(160,0,0,${S.red * 0.4})`; X.fillRect(0, 0, W, H); }
+  if (S.scare > 0) drawScare();
+  X.restore();
+}
+function drawDoorsIdle() {
+  [[FX, 24, 197], [FX + FW / 2, 3, 176]].forEach(([px, w0, w1]) => { const g = X.createLinearGradient(px, 0, px + 200, 0); g.addColorStop(0, '#5d5a52'); g.addColorStop(0.5, '#8a867c'); g.addColorStop(1, '#4f4c45'); X.beginPath(); X.rect(px, FY, 200, FH); X.rect(px + w0, 175, w1 - w0, 110); X.fillStyle = g; X.fill('evenodd'); });
+  X.fillStyle = '#000'; X.fillRect(VX - 1, FY, 2, FH);
+}
+
+/* ---------- share card ---------- */
+function makeCard(head, sub, won) {
+  const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 675; const x = cv.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 0, 675); g.addColorStop(0, '#120d09'); g.addColorStop(1, '#050403'); x.fillStyle = g; x.fillRect(0, 0, 1200, 675);
+  x.fillStyle = '#2a2a2a'; x.fillRect(780, 90, 320, 500);
+  const dg = x.createLinearGradient(780, 0, 1100, 0); dg.addColorStop(0, '#5d5a52'); dg.addColorStop(0.5, '#8a867c'); dg.addColorStop(1, '#4f4c45');
+  x.fillStyle = dg; x.fillRect(795, 105, 140, 485); x.fillRect(945, 105, 140, 485);
+  x.fillStyle = '#050505'; x.fillRect(815, 220, 110, 80); x.fillRect(955, 220, 110, 80);
+  x.fillStyle = '#c8c4b4'; x.beginPath(); x.ellipse(870, 262, 26, 32, 0, 0, 7); x.fill();
+  x.fillStyle = '#000'; x.beginPath(); x.ellipse(861, 256, 6, 8, 0, 0, 7); x.ellipse(879, 256, 6, 8, 0, 0, 7); x.fill();
+  x.fillStyle = '#b8925a'; x.font = 'bold 30px Courier New'; x.fillText('N I G H T   L I F T', 70, 100);
+  x.fillStyle = '#efe6d2'; x.font = 'bold 54px Courier New'; x.fillText(head, 70, 195);
+  x.fillStyle = '#8a8070'; x.font = '24px Courier New'; x.fillText(sub, 70, 240);
+  const rows = [['Nights survived', `${G.nights}/5`], ['People brought down', G.rescued], ['Floors descended', G.floors], ['Things I shut out', G.refused], ['Things I let in', G.letIn], ['People I left behind', G.leftBehind], ['Times I went down to B', G.bVisits], ['Times I screamed', micOn ? G.screams : 'mic off']];
+  x.font = '26px Courier New';
+  rows.forEach(([k, v], i) => { const y = 305 + i * 40; x.fillStyle = '#c9bfa9'; x.fillText(k, 70, y); x.fillStyle = '#ffd98a'; x.textAlign = 'right'; x.fillText(String(v), 680, y); x.textAlign = 'left'; x.fillStyle = '#2a241c'; x.fillRect(70, y + 12, 610, 1); });
+  x.fillStyle = '#5a5040'; x.font = '18px Courier New'; x.fillText('Close the door if they aren\'t human.', 70, 640);
+  return cv.toDataURL('image/png');
+}
+
+/* ---------- screens ---------- */
+const ov = $('overlay');
+function overlay(html) { ov.innerHTML = html; ov.classList.remove('hidden'); }
+function title() {
+  mode = 'title';
+  const sv = load();
+  overlay(`<div class="card"><h1>NIGHT LIFT</h1><h2>FIVE NIGHTS · ONE LIFT · ALL THE WAY DOWN</h2>
+  <p>Something came up from under the Halvard Tower. Every night you ride car No. 2 from the top floor down to the lobby and bring the night staff out.</p>
+  <p>At every floor the doors open on their own, and someone walks toward you down the hallway. <b>Close the door if they aren't human.</b> If they reach you with the doors open, they're coming down with you.</p>
+  <p><b>And it can hear you.</b> With the microphone on, some of the things out there hunt by sound. Without it, every button you press makes noise instead.</p>
+  <div class="btns"><button class="go ${micOn ? 'on' : 'alt'}" id="micBtn">${micOn ? '🎙 MICROPHONE ON' : '🎙 TURN ON MICROPHONE'}</button></div>
+  <label class="sens">Mic sensitivity <input type="range" id="sens" min="0.4" max="3" step="0.1" value="${sens}"></label>
+  <div id="micMsg" class="keys"></div>
+  <div class="btns">${sv && sv.night > 1 ? `<button class="go" id="cont">CONTINUE · NIGHT ${sv.night}</button>` : ''}<button class="go ${sv && sv.night > 1 ? 'alt' : ''}" id="newg">${sv && sv.night > 1 ? 'NEW GAME' : 'START NIGHT 1'}</button></div>
+  <div class="keys">SPACE or click the view to close the door · headphones strongly recommended</div></div>`);
+  $('micBtn').onclick = async () => {
+    $('micMsg').textContent = 'Asking for microphone... stay quiet for a second while it calibrates.';
+    const ok = await enableMic();
+    $('micMsg').textContent = ok ? 'Microphone on. Stay quiet out there.' : 'Couldn\'t get the microphone. You can still play without it.';
+    $('micBtn').className = 'go ' + (ok ? 'on' : 'alt'); $('micBtn').textContent = ok ? '🎙 MICROPHONE ON' : '🎙 TRY MICROPHONE AGAIN';
+  };
+  $('sens').oninput = e => { sens = +e.target.value; };
+  $('newg').onclick = () => { initAudio(); G = newGame(); clearSave(); memoScreen(); };
+  if ($('cont')) $('cont').onclick = () => { initAudio(); G = Object.assign(newGame(), sv); memoScreen(); };
+}
+function memoScreen() {
+  mode = 'memo';
+  const rules = rulesFor(G.night), n = N();
+  overlay(`<div class="card"><div class="letter"><div class="head">HALVARD TOWER<small>BUILDING MANAGEMENT · NIGHT ${G.night} · ${n.floors} FLOORS</small></div>
+  ${G.night === 1 ? 'Operator. Your instructions:' : 'Operator. Updated instructions. New items highlighted.'}
+  <ol>${rules.map(o => `<li class="${o.isNew ? 'new' : ''}">${o.r}</li>`).join('')}</ol>
+  <div style="text-align:right">— R. Vell, Management</div>
+  ${G.night === 5 ? '<div class="scrawl">everyone is welcome. hold the door. bring them all down to B. — mgmt</div>' : ''}
+  </div><div class="btns"><button class="go" id="go">START THE DESCENT</button></div></div>`);
+  $('go').onclick = beginNight;
+}
+function beginNight() {
+  initAudio();
+  snap = JSON.parse(JSON.stringify(G));
+  S = newNight(); mode = 'play'; logEl.innerHTML = '';
+  ov.classList.add('hidden'); $('choice').classList.remove('show'); renderMemo(); hud();
+  say(`Night ${G.night}. Floor ${N().floors}. The car hums. The doors are about to open.`, 'sys');
+  if (G.night === 1) say('Watch how they walk. If they aren\'t human, CLOSE THE DOOR before they reach you.', 'sys');
+}
+function nightDone() {
+  if (mode !== 'play') return;
+  G.nights = Math.max(G.nights, G.night);
+  if (G.night >= 5) { mode = 'over'; clearSave(); ending(); return; }
+  const n = G.night; G.night++; save();
+  mode = 'phone'; sfx.ring();
+  overlay(`<div class="card"><h1>LOBBY</h1><h2>NIGHT ${n} SURVIVED · ${lastRescued} BROUGHT DOWN · $${G.money} EARNED</h2>
+  <div class="phone"><div class="who">☎ INCOMING · BUILDING MANAGEMENT</div><div id="call"></div></div>
+  <div class="btns"><button class="go" id="go" style="display:none">HANG UP</button></div></div>`);
+  const lines = PHONE[n](); let li = 0; const el = $('call');
+  setTimeout(function next() {
+    if (mode !== 'phone') return;
+    if (li >= lines.length) { $('go').style.display = ''; return; }
+    const p = document.createElement('p'); el.appendChild(p); const t = lines[li++]; let i = 0;
+    const iv = setInterval(() => { p.textContent = '"' + t.slice(0, ++i) + (i >= t.length ? '"' : ''); if (i % 3 === 0) sfx.blip(true); if (i >= t.length) { clearInterval(iv); setTimeout(next, 600); } }, 28);
+  }, 2400);
+  $('go').onclick = memoScreen;
+}
+function failNight(head, body) {
+  mode = 'over'; $('choice').classList.remove('show');
+  setTimeout(() => {
+    const img = makeCard(`Lost on night ${G.night}`, head, false);
+    overlay(`<div class="card"><h1>NIGHT ${G.night}</h1><h2>${head.toUpperCase()}</h2><p>${body}</p>
+    <img id="shareImg" src="${img}" alt="Your shift card">
+    <div class="btns"><button class="go" id="retry">TRY NIGHT ${G.night} AGAIN</button><a class="go alt" download="night-lift.png" href="${img}">SAVE CARD</a></div></div>`);
+    $('retry').onclick = () => { G = JSON.parse(JSON.stringify(snap)); memoScreen(); };
+  }, 1300);
+}
+function ending() {
+  const operator = G.bVisits > 0, perfect = !operator && G.letIn === 0 && G.leftBehind === 0;
+  const head = operator ? 'WELCOME HOME' : perfect ? 'THE PERFECT OPERATOR' : 'THE LAST DESCENT';
+  const sub = operator ? 'Survived 5 nights. Never left.' : perfect ? 'Let nothing in. Left no one behind.' : 'Survived all 5 nights.';
+  const body = operator
+    ? 'You step out into the lobby, and the lobby is wrong. The light is the colour of the B button. The people you brought down are standing in a row, waiting for you, smiling with too many teeth. The car doors close behind you, and you hear it start going down. Welcome home, Operator.'
+    : perfect
+      ? 'Five nights. You never let one in and you never left one behind. The last of the night staff walks out into a pale sunrise. Behind you, the car doors close on their own, and the call light for the top floor blinks on.'
+      : 'Five nights. You walk out of the Halvard Tower behind the last of the night staff, into the first real daylight in a week. Behind you, the call light for B blinks, once.';
+  if (operator) { sfx.whisper(); sfx.sting(); } else sfx.ding();
+  const img = makeCard(head, sub, !operator);
+  overlay(`<div class="card"><h1>${head}</h1><h2>${sub.toUpperCase()}</h2><p>${body}</p>
+  <img id="shareImg" src="${img}" alt="Your shift card">
+  <div class="btns"><a class="go" download="night-lift.png" href="${img}">SAVE CARD</a><button class="go alt" id="again">PLAY AGAIN</button></div>
+  ${operator ? '' : '<div class="keys">There is more than one ending.</div>'}</div>`);
+  $('again').onclick = title;
+}
+
+/* ---------- input & loop ---------- */
+$('closeBtn').onclick = () => closeDoor(false);
+C.addEventListener('pointerdown', () => { if (mode === 'play') closeDoor(false); });
+$('exitBtn').onclick = stepOut; $('bBtn').onclick = goB;
+addEventListener('keydown', e => {
+  if (e.repeat || e.target.tagName === 'INPUT') return;
+  const k = e.key.toLowerCase();
+  if (mode === 'play') {
+    if (k === ' ' || k === 'c') { e.preventDefault(); closeDoor(false); }
+    else if (S.phase === 'choice' && (k === 'enter' || k === 'e')) stepOut();
+    else if (S.phase === 'choice' && k === 'b') goB();
+  } else if ((k === 'enter' || k === ' ') && $('go') && $('go').style.display !== 'none') { e.preventDefault(); $('go').click(); }
+});
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  update(dt); draw(now / 1000);
+  requestAnimationFrame(frame);
+}
+title(); requestAnimationFrame(frame);
+if (/[?&]debug/.test(location.search) || !/^https?:$/.test(location.protocol)) window.__nl = { get S() { return S; }, get G() { return G; }, get mode() { return mode; }, step(n, dt) { for (let i = 0; i < n; i++) update(dt); }, closeDoor, beginNight, stepOut, goB, set night(v) { G.night = v; }, makeMonster, freshPerson, draw };
+})();
+</script>
+</body>
+</html>
