@@ -168,7 +168,8 @@ const newGame = () => ({ night: 1, money: 0, rescued: 0, refused: 0, letIn: 0, l
 function newNight() {
   return { phase: 'start', phaseT: 0, floor: N().floors + 1, door: 0, doorTarget: 0, theme: 'service', visitor: null, inside: null,
     riders: [], nerve: 3, autoClose: 3.2, descT: 0, descDur: 2, roof: null, face: null, noise: 0, noiseClick: 0,
-    shake: 0, scare: 0, red: 0, dark: 0, screamCd: 0, lobbyT: 0, bT: 0, inB: false, ridersKey: '' };
+    shake: 0, scare: 0, red: 0, dark: 0, screamCd: 0, lobbyT: 0, bT: 0, inB: false, ridersKey: '',
+    hbT: 0, pulse: 0, ambT: 4, danger: 0, slam: null, empty: null, letin: null, black: 0, lightsDead: 0 };
 }
 const N = () => NIGHTS[G.night];
 function save() { try { localStorage.setItem('nightlift2', JSON.stringify(G)); } catch (e) {} }
@@ -194,6 +195,7 @@ function spawnVisitor() {
   }
   const h = baseVisitor(freshPerson());
   if (Math.random() < n.follow) h.follower = { z: 1.25 };
+  if (Math.random() < 0.2) { h.stareAt = 0.4 + Math.random() * 0.2; h.stareDur = 0.6 + Math.random() * 0.5; }
   return h;
 }
 function makeMonster(kind) {
@@ -207,6 +209,8 @@ function makeMonster(kind) {
   if (kind === 'glide') m.dur = 7.5;
   if (kind === 'brute') { m.dur = 3.4; m.scale = 1.25; }
   if (kind === 'lunger') { m.z = m.z0 = 0.45; m.dur = 1.5; m.delay = 0.15; }
+  m.flick = Math.random() < 0.6;
+  if (kind !== 'brute' && kind !== 'lunger' && Math.random() < 0.4) { m.stareAt = 0.38 + Math.random() * 0.2; m.stareDur = 1.3 + Math.random() * 1.1; }
   return m;
 }
 const HUMAN_LINES = ['Wait! Hold the door!', 'Oh thank god. Please wait for me.', 'Don\'t close it, I\'m coming!', 'Is this going down? Please...', 'Hold it, hold it, please!', 'I heard something on the stairs. Wait!'];
@@ -226,8 +230,26 @@ function initAudio() {
     const ns = AC.createBufferSource(); ns.buffer = noiseBuf(2); ns.loop = true;
     const mf = AC.createBiquadFilter(); mf.type = 'bandpass'; mf.frequency.value = 110; mf.Q.value = 0.7;
     motorG = AC.createGain(); motorG.gain.value = 0; ns.connect(mf).connect(motorG).connect(master); ns.start();
+    // reverb: every sound echoes down the shaft
+    const len = AC.sampleRate * 3, ir = AC.createBuffer(2, len, AC.sampleRate);
+    for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2); }
+    const cv = AC.createConvolver(); cv.buffer = ir; const wet = AC.createGain(); wet.gain.value = 0.42;
+    master.connect(cv); cv.connect(wet).connect(AC.destination);
+    // dread drone: two detuned low tones that slowly beat against each other
+    dreadG = AC.createGain(); dreadG.gain.value = 0; dreadG.connect(master);
+    [36.7, 37.3, 55.2].forEach((fq, i) => { const d = AC.createOscillator(); d.type = i === 2 ? 'triangle' : 'sawtooth'; d.frequency.value = fq; const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 120; const g = AC.createGain(); g.gain.value = i === 2 ? 0.25 : 0.5; d.connect(lp).connect(g).connect(dreadG); d.start(); });
+    const lfo = AC.createOscillator(); lfo.frequency.value = 0.07; const lg = AC.createGain(); lg.gain.value = 0.35; lfo.connect(lg).connect(dreadG.gain); lfo.start();
+    // high dissonant whine that rises with danger
+    tenseG = AC.createGain(); tenseG.gain.value = 0; tenseG.connect(master);
+    [1480, 1523, 2217].forEach(fq => { const t = AC.createOscillator(); t.type = 'sine'; t.frequency.value = fq; const vib = AC.createOscillator(); vib.frequency.value = 5 + Math.random() * 3; const vg = AC.createGain(); vg.gain.value = 6; vib.connect(vg).connect(t.frequency); vib.start(); t.connect(tenseG); t.start(); });
+    // shaft wind
+    const wn = AC.createBufferSource(); wn.buffer = noiseBuf(4); wn.loop = true;
+    const wf = AC.createBiquadFilter(); wf.type = 'bandpass'; wf.frequency.value = 420; wf.Q.value = 1.6;
+    const wlfo = AC.createOscillator(); wlfo.frequency.value = 0.11; const wlg = AC.createGain(); wlg.gain.value = 260; wlfo.connect(wlg).connect(wf.frequency); wlfo.start();
+    windG = AC.createGain(); windG.gain.value = 0; wn.connect(wf).connect(windG).connect(master); wn.start();
   } catch (e) { AC = null; }
 }
+let dreadG, tenseG, windG;
 function out(pan) { if (!pan || !AC.createStereoPanner) return master; const p = AC.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); p.connect(master); return p; }
 function tone(freq, dur, type = 'sine', vol = 0.2, when = 0, slide = 0, pan = 0) {
   if (!AC) return; const t = AC.currentTime + when;
@@ -247,7 +269,7 @@ const sfx = {
   ding() { tone(1046, 1.3, 'sine', 0.14); tone(1318, 1.5, 'sine', 0.1, 0.22); },
   thump(v = 0.8, pan = 0) { noise(0.35, 180, v, 'lowpass', 0, pan); tone(60, 0.3, 'sine', v * 0.4, 0, 0.5, pan); },
   blip(low) { tone(low ? 70 + Math.random() * 40 : 180 + Math.random() * 160, 0.05, 'square', 0.03); },
-  scare() { [55, 58, 83, 117, 233].forEach((f, i) => tone(f, 1.6, 'sawtooth', 0.16, i * 0.02, 0.6)); noise(1.4, 900, 0.5); },
+  scare() { sfx.screech(); [55, 58, 83, 117].forEach((f, i) => tone(f, 1.6, 'sawtooth', 0.12, i * 0.02, 0.6)); },
   door() { noise(0.7, 400, 0.08, 'bandpass'); },
   coin() { tone(1568, 0.12, 'square', 0.05); tone(2093, 0.25, 'square', 0.05, 0.08); },
   sting() { tone(110, 2.5, 'sawtooth', 0.06, 0, 1.02); tone(116.5, 2.5, 'sawtooth', 0.06); },
@@ -255,6 +277,20 @@ const sfx = {
   step(vol, pan, heavy) { noise(heavy ? 0.25 : 0.1, heavy ? 110 : 220, vol, 'lowpass', 0, pan); if (heavy) tone(45, 0.25, 'sine', vol * 0.5, 0, 0.6, pan); },
   whisper() { for (let i = 0; i < 5; i++) noise(0.18, 3200 + Math.random() * 1500, 0.05, 'bandpass', i * 0.16 + Math.random() * 0.05, Math.random() * 2 - 1); },
   ring() { for (let k = 0; k < 2; k++) { tone(440, 0.9, 'sine', 0.08, k * 1.6); tone(480, 0.9, 'sine', 0.08, k * 1.6); } },
+  heart(v = 0.5) { tone(52, 0.16, 'sine', v, 0, 0.7); noise(0.08, 90, v * 0.6); tone(48, 0.18, 'sine', v * 0.75, 0.2, 0.7); },
+  screech() {
+    noise(1.8, 2600, 0.9, 'bandpass', 0, 0, 0.002); noise(1.2, 5200, 0.5, 'bandpass', 0.05, 0.4, 0.002);
+    [880, 932, 1245, 1661].forEach((f, i) => tone(f, 1.5, 'sawtooth', 0.11, i * 0.015, 0.55, (i % 2 ? 0.6 : -0.6)));
+    tone(38, 1.4, 'sawtooth', 0.35, 0, 0.5); noise(0.4, 80, 1, 'lowpass', 0, 0, 0.001);
+  },
+  slam(pan = 0) { noise(0.5, 160, 1, 'lowpass', 0, pan, 0.001); tone(55, 0.5, 'square', 0.3, 0, 0.4, pan); noise(0.9, 3000, 0.25, 'bandpass', 0.05, pan); },
+  pop(pan = 0) { noise(0.06, 4000, 0.35, 'highpass', 0, pan, 0.001); tone(120, 0.4, 'sine', 0.08, 0.02, 0.3, pan); },
+  buzz(pan = 0) { tone(120, 0.5, 'square', 0.025, 0, 1, pan); tone(240, 0.5, 'sawtooth', 0.015, 0, 1, pan); },
+  knock() { const p = Math.random() * 1.6 - 0.8, n = 2 + rand(3); for (let i = 0; i < n; i++) noise(0.09, 260, 0.35, 'lowpass', i * (0.22 + Math.random() * 0.08), p); },
+  groan() { const p = Math.random() * 1.6 - 0.8; tone(90 + Math.random() * 40, 2.4, 'sawtooth', 0.05, 0, 0.55, p); noise(2.2, 300, 0.08, 'bandpass', 0, p, 0.6); },
+  creak() { const p = Math.random() * 2 - 1; tone(300 + Math.random() * 200, 1.1, 'square', 0.02, 0, 1.6, p); },
+  breath(pan = 0) { noise(1.1, 700, 0.18, 'bandpass', 0, pan, 0.5); noise(1.3, 500, 0.14, 'bandpass', 1.3, pan, 0.4); },
+  drip() { tone(1800 + Math.random() * 900, 0.12, 'sine', 0.04, 0, 0.6, Math.random() * 2 - 1); },
   roof() { noise(0.6, 120, 1, 'lowpass'); tone(40, 0.6, 'sine', 0.5, 0, 0.5); for (let i = 0; i < 3; i++) noise(0.15, 300, 0.25, 'lowpass', 0.8 + i * 0.5, (Math.random() - 0.5)); }
 };
 
@@ -296,17 +332,19 @@ function closeDoor(auto) {
   if (v && !v.boarded && !auto) {
     if (v.human && !v.follower) { G.leftBehind++; say(v.z < 0.4 ? `${v.name} stops a few steps from the doors and watches them close.` : 'The doors close. Down the hallway, a person stands still and watches you go.', 'bad'); }
     else if (v.human && v.follower) { say('You close the doors on them both. Something behind the person stands up very tall.', 'sys'); }
-    else { G.refused++; G.money += 5; say(v.z < 0.35 ? 'It is right at the doors as they meet. You hear it breathing on the other side.' : 'The doors close. Whatever it was stops walking.', 'good'); if (v.z < 0.3) { sfx.thump(0.9, v.x / 80); S.shake = 0.5; } }
+    else { G.refused++; G.money += 5; say(v.z < 0.35 ? 'It is right at the doors as they meet. You hear it breathing on the other side.' : 'The doors close. Whatever it was stops walking.', 'good'); if (v.z < 0.45 && v.kind !== 'lunger') S.slam = { t: 0, on: false, side: v.x > 0 ? 1 : 0, pan: v.x / 80, brute: v.kind === 'brute' }; }
   }
 }
 function arrive() {
   S.phase = 'open'; S.phaseT = 0; S.doorTarget = 1; S.autoClose = 3.2;
   S.theme = pick(['service','clinic','hotel','office','flooded','apartments']);
   S.visitor = spawnVisitor();
+  S.empty = null;
+  if (!S.visitor) { const r = Math.random(); S.empty = r < 0.4 ? { kind: 'lights', n: 0, t: 0 } : r < 0.75 ? { kind: 'watcher', t: 0 } : null; }
   sfx.ding(); sfx.door();
 }
 function startDescend() {
-  S.phase = 'descend'; S.phaseT = 0; S.descT = 0; S.visitor = null; S.roof = null; S.face = null;
+  S.phase = 'descend'; S.phaseT = 0; S.descT = 0; S.visitor = null; S.roof = null; S.face = null; S.empty = null;
   const n = N();
   if (n.roof && S.floor < n.floors && S.floor > 3 && Math.random() < 0.14) S.roof = { t: 0, dur: 4.5 + Math.random() * 2, landed: false };
   else if (Math.random() < 0.17) S.face = { at: 0.4 + Math.random() * 0.8, side: rand(2) };
@@ -324,15 +362,21 @@ function board(v) {
 }
 function afterClose() {
   if (S.inside) {
-    const m = S.inside; S.inside = null; G.letIn++;
+    S.letin = { m: S.inside, step: 0 }; S.inside = null; S.phase = 'letin'; S.phaseT = 0;
+    sfx.breath(0); say('The doors meet. Behind you, something breathes in. Slowly.', 'bad');
+    return;
+  }
+  startDescend();
+}
+function resolveLetIn() {
+  {
+    const m = S.letin.m; G.letIn++;
     let who = '';
     if (S.riders.length) { const i = m.follower ? S.riders.length - 1 : rand(S.riders.length); who = S.riders.splice(i, 1)[0].name; }
     hurt(m.follower
       ? `Something drops from the ceiling of the car. The lights die. When they come back, ${who} is gone.`
       : who ? `The thing behind you unfolds. The lights die. When they come back, ${who} is gone, and so is it.` : 'The thing behind you unfolds. The lights die. When they come back, it is gone.');
-    if (mode !== 'play') return;
   }
-  startDescend();
 }
 function hurt(msg) { S.nerve--; S.scare = 1; S.shake = 1.2; S.red = 1; sfx.scare(); say(msg, 'bad'); checkEnd(); }
 function checkEnd() {
@@ -380,6 +424,14 @@ function update(dt) {
       break;
     }
     case 'descend': running = updateDescend(dt); break;
+    case 'letin': {
+      const L = S.letin, t = S.phaseT;
+      if (L.step === 0 && t > 1.2) { L.step = 1; sfx.buzz(0); sfx.groan(); }
+      if (L.step === 1 && t > 2.4) { L.step = 2; S.black = 1; sfx.pop(0); }
+      if (L.step === 2 && t > 3.0) { L.step = 3; S.black = 0; resolveLetIn(); if (mode !== 'play') return; }
+      if (L.step === 3 && t > 3.7) { S.letin = null; startDescend(); }
+      break;
+    }
     case 'lobby': updateLobby(dt); break;
     case 'bdown':
       if (S.door <= 0) { running = !S.inB; S.bT += dt; if (S.bT > 2.2 && !S.inB) { S.inB = true; S.bEnvelope = true; S.floor = 0; S.doorTarget = 1; sfx.whisper(); G.bVisits++; G.money += 40; sfx.coin(); say('B. A dark, wet room that should not exist. When you look down, there is an envelope on the floor of the car. It is warm. (+$40)', 'bad'); } }
@@ -388,12 +440,52 @@ function update(dt) {
       break;
   }
   if (AC && motorG) motorG.gain.setTargetAtTime(running ? 0.3 : 0, AC.currentTime, 0.12);
+  ambience(dt, running);
   hud();
+}
+function danger() {
+  const v = S.visitor;
+  let d = 0;
+  if (v && v.seen && !v.boarded && S.door > 0.3) d = Math.max(0, 1 - v.z) * (v.stareT > 0 ? 1.15 : 1);
+  if (S.roof && S.roof.landed) d = 1;
+  if (S.phase === 'letin') d = 1;
+  if (S.empty && S.empty.kind === 'lights' && S.empty.n > 1) d = Math.max(d, 0.25 * S.empty.n);
+  return Math.min(1, d);
+}
+function ambience(dt, running) {
+  if (!AC || !dreadG) return;
+  const d = danger(), t = AC.currentTime;
+  S.danger = d;
+  dreadG.gain.setTargetAtTime(0.06 + G.night * 0.012 + d * 0.06, t, 0.4);
+  tenseG.gain.setTargetAtTime(d > 0.35 ? (d - 0.35) * 0.05 : 0, t, 0.3);
+  windG.gain.setTargetAtTime(running ? 0.16 : 0.035, t, 0.5);
+  // heartbeat
+  const bpm = 54 + d * 86;
+  S.hbT += dt;
+  if (d > 0.2 && S.hbT > 60 / bpm) { S.hbT = 0; sfx.heart(0.18 + d * 0.45); S.pulse = 1; }
+  S.pulse = Math.max(0, S.pulse - dt * 3);
+  // the building is never quiet
+  S.ambT -= dt;
+  if (S.ambT <= 0) {
+    S.ambT = 5 + Math.random() * 10;
+    const pool = ['knock', 'creak', 'drip', 'groan', 'knock'];
+    if (G.night >= 2) pool.push('whisper', 'groan');
+    sfx[pick(pool)]();
+  }
 }
 function advanceVisitor(v, dt) {
   let speed = 1;
+  if (v.stareAt && !v.stared && v.z <= v.stareAt) {
+    v.stareT = (v.stareT || 0) + dt;
+    if (!v.stareSaid) { v.stareSaid = true; if (!v.human) { v.tilt0 = v.tilt; } say(pick(['They stop halfway down the hall.', 'They stop walking.', 'Halfway down, they stop and just stand there.']), 'sys'); }
+    if (!v.human) v.tilt = v.tilt0 + Math.min(0.55, v.stareT * 0.35) * (v.tilt0 < 0 ? -1 : 1);
+    if (v.stareT < v.stareDur) return;
+    v.stared = true; v.stareT = 0;
+    if (!v.human) { v.rush = 1.1; sfx.stab(); S.shake = 0.35; say('Then it comes at you, fast.', 'bad'); }
+  }
   if (v.kind === 'brute' && S.noise > 0.5) { if (!v.heard) { v.heard = true; say('It heard you. It breaks into a run.', 'bad'); sfx.thump(0.7, v.x / 80); } v.rush = 1.2; }
-  v.rush = Math.max(0, v.rush - dt); if (v.rush > 0) speed *= 2.2;
+  v.rush = Math.max(0, v.rush - dt); if (v.rush > 0) speed *= v.kind === 'brute' ? 2.2 : 2.6;
+  if (v.flick && Math.random() < dt * 1.2) sfx.buzz(v.x / 80);
   if (v.kind === 'jerk') { v.jt += dt; const cyc = v.jt % 0.75; speed *= cyc < 0.22 ? 3.4 : 0; }
   const dz = dt * speed * (v.z0 - 0.05) / v.dur;
   v.z = Math.max(0.05, v.z - dz);
@@ -417,7 +509,20 @@ function advanceVisitor(v, dt) {
 function updateOpen(dt) {
   if (S.door < 1) return;
   const v = S.visitor;
-  if (!v) { if (S.phaseT > S.autoClose + 0.75) { say(pick(['Nobody. The doors slide shut.', 'An empty hallway. The doors close by themselves.', 'Nobody there. Just the hum of the lights.']), 'sys'); closeDoor(true); } return; }
+  if (!v) {
+    const e = S.empty;
+    if (e) {
+      e.t += dt;
+      if (e.kind === 'lights') { const n = Math.max(0, Math.min(4, Math.floor((e.t - 0.5) / 0.55))); if (n > e.n) { e.n = n; sfx.pop((n - 2.5) * 0.2); if (n === 4) { sfx.breath(0); S.shake = 0.15; } } }
+    }
+    if (S.phaseT > S.autoClose + 0.75) {
+      say(e && e.kind === 'lights' ? 'The lights go out one by one, toward you. Something in the dark breathes out. The doors close.'
+        : e && e.kind === 'watcher' ? 'Someone is standing at the far end of the hall. They never move. The doors close.'
+        : pick(['Nobody. The doors slide shut.', 'An empty hallway. The doors close by themselves.', 'Nobody there. Just the hum of the lights.']), e ? 'bad' : 'sys');
+      closeDoor(true);
+    }
+    return;
+  }
   if (v.boarded) { if (S.phaseT - v.boardAt > 0.7) closeDoor(true); return; }
   if (S.phaseT < 0.75 + v.delay) return;
   if (!v.seen) { v.seen = true; if (v.kind === 'lunger') { sfx.stab(); S.shake = 0.4; } else if (v.kind === 'brute') sfx.thump(0.5, v.x / 80); }
@@ -458,6 +563,11 @@ function updateLobby(dt) {
 function decay(dt) {
   if (!S) return;
   S.shake = Math.max(0, S.shake - dt * 1.5); S.scare = Math.max(0, S.scare - dt * 1.1); S.red = Math.max(0, S.red - dt * 0.6);
+  const sl = S.slam;
+  if (sl) {
+    if (!sl.on && S.door < 0.1) { sl.on = true; sfx.slam(sl.pan); if (sl.brute) sfx.groan(); S.shake = Math.max(S.shake, 0.9); }
+    if (sl.on) { sl.t += dt; if (sl.t > 1.7) S.slam = null; }
+  }
 }
 
 /* ---------- HUD ---------- */
@@ -541,11 +651,17 @@ function drawPerson(p, cx, fy, k, o = {}) {
     X.fillStyle = p.hair; X.beginPath(); X.ellipse(0, 0, r * 0.92, r, 0, 0, 7); X.fill();
   } else {
     X.fillStyle = p.skin; X.beginPath(); X.ellipse(0, 0, r * 0.9, r, 0, 0, 7); X.fill();
+    const sh = X.createLinearGradient(0, -r, 0, r); sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(0.45, 'rgba(0,0,0,0.12)'); sh.addColorStop(1, 'rgba(0,0,0,0.5)');
+    X.fillStyle = sh; X.beginPath(); X.ellipse(0, 0, r * 0.9, r, 0, 0, 7); X.fill();
+    X.fillStyle = 'rgba(0,0,0,0.38)'; X.beginPath(); X.ellipse(-10 * u, 0, 8 * u, 6 * u, 0, 0, 7); X.ellipse(10 * u, 0, 8 * u, 6 * u, 0, 0, 7); X.fill();
     X.fillStyle = p.hair; X.beginPath(); X.ellipse(0, -r * 0.35, r * 0.95, r * 0.7, 0, Math.PI, 0); X.fill();
     if (o.reveal) {
-      X.fillStyle = '#000'; X.beginPath(); X.ellipse(-10 * u, -1 * u, 6 * u, 7 * u, 0, 0, 7); X.ellipse(10 * u, -1 * u, 6 * u, 7 * u, 0, 0, 7); X.fill();
-      X.beginPath(); X.ellipse(0, 15 * u, 14 * u, 5 * u, 0, 0, 7); X.fill();
-      X.fillStyle = '#d8d0b0'; for (let i = -3; i <= 3; i++) X.fillRect(i * 3.6 * u - 1 * u, 12 * u, 2 * u, 3 * u);
+      X.fillStyle = '#000'; X.beginPath(); X.ellipse(-10 * u, -2 * u, 7 * u, 9 * u, 0.15, 0, 7); X.ellipse(10 * u, -2 * u, 7 * u, 9 * u, -0.15, 0, 7); X.fill();
+      X.fillStyle = '#f4eed8'; X.beginPath(); X.arc(-9 * u, -3 * u, 1.2 * u, 0, 7); X.arc(11 * u, -3 * u, 1.2 * u, 0, 7); X.fill();
+      const a = r * 0.86;
+      X.fillStyle = '#0a0000'; X.beginPath(); X.moveTo(-a, 8 * u); X.quadraticCurveTo(0, 16 * u, a, 8 * u); X.quadraticCurveTo(0, 32 * u, -a, 8 * u); X.fill();
+      X.fillStyle = '#ddd5b8';
+      for (let x = -a + 3 * u; x < a - 2 * u; x += 3.4 * u) { const q = 1 - (x / a) ** 2; X.fillRect(x, 8 * u + 4 * u * q, 2 * u, 3 * u); X.fillRect(x + 1 * u, 8 * u + 12 * u * q - 3 * u, 2 * u, 3 * u); }
     } else {
       X.fillStyle = '#1a1210'; X.beginPath(); X.arc(-10 * u, 0, 2.8 * u, 0, 7); X.arc(10 * u, 0, 2.8 * u, 0, 7); X.fill();
       X.strokeStyle = 'rgba(40,20,15,0.7)'; X.lineWidth = 1.5 * u; X.beginPath(); X.moveTo(-7 * u, 14 * u); X.lineTo(7 * u, 14 * u); X.stroke();
@@ -613,12 +729,16 @@ function drawCorridor(time) {
   X.fillRect(far[0][0], far[0][1], far[1][0] - far[0][0], far[3][1] - far[0][1]);
   X.fillStyle = S.theme === 'lobby' ? 'rgba(60,160,60,0.9)' : 'rgba(200,40,30,0.55)'; X.font = 'bold 9px Courier New'; X.textAlign = 'center'; X.fillText('EXIT', VX, far[0][1] + 12);
   // ceiling lights
-  const lights = [0.1, 0.3, 0.52, 0.78];
-  lights.forEach((z, i) => {
-    const broken = (i + f) % 5 === 0 && night >= 2 ? Math.sin(time * 13 + i) > 0 : (i === 3 && night >= 4);
+  LIGHTS.forEach((z, i) => {
+    const broken = !lightOn(i, time);
     const a = proj(VX - 40, FY, z), b = proj(VX + 40, FY, z), c = proj(VX + 40, FY, z + 0.05), d = proj(VX - 40, FY, z + 0.05);
-    quad(a, b, c, d, broken ? '#2a2a26' : th.light);
-    if (!broken) { const [gx, gy, gs] = proj(VX, FY + FH, z + 0.03); const g = X.createRadialGradient(gx, gy, 1, gx, gy, 150 * gs); g.addColorStop(0, th.glow + '0.22)'); g.addColorStop(1, th.glow + '0)'); X.fillStyle = g; X.beginPath(); X.ellipse(gx, gy, 160 * gs, 40 * gs, 0, 0, 7); X.fill(); }
+    quad(a, b, c, d, broken ? '#1a1a17' : th.light);
+    if (!broken) {
+      const [gx, gy, gs] = proj(VX, FY + FH, z + 0.03); const g = X.createRadialGradient(gx, gy, 1, gx, gy, 150 * gs); g.addColorStop(0, th.glow + '0.3)'); g.addColorStop(1, th.glow + '0)'); X.fillStyle = g; X.beginPath(); X.ellipse(gx, gy, 160 * gs, 40 * gs, 0, 0, 7); X.fill();
+      // light cone
+      const [tx, ty] = proj(VX, FY + 4, z + 0.025), cg = X.createLinearGradient(0, ty, 0, gy); cg.addColorStop(0, th.glow + '0.10)'); cg.addColorStop(1, th.glow + '0)');
+      X.fillStyle = cg; X.beginPath(); X.moveTo(tx - 30 * gs, ty); X.lineTo(tx + 30 * gs, ty); X.lineTo(gx + 150 * gs, gy); X.lineTo(gx - 150 * gs, gy); X.closePath(); X.fill();
+    }
   });
   const n = proj(FX, FY + 160, 0.06);
   X.fillStyle = S.theme === 'lobby' ? '#3a2a1a' : '#d8d0b0'; X.font = `bold ${Math.round(56 * n[2])}px Courier New`; X.textAlign = 'left';
@@ -635,8 +755,10 @@ function drawVisitor(time) {
   else if (v.kind === 'lunger') drawCrawler(x, y - 25 * s, s * 1.7, time * 1.6, false, true);
   else {
     const reveal = !v.human && v.z < 0.2;
-    let jx = 0; if (v.kind === 'jerk' && Math.random() < 0.08) jx = (Math.random() - 0.5) * 8;
-    drawPerson(v, x + jx, y, s, { water, reveal });
+    let jx = 0; if ((v.kind === 'jerk' || reveal) && Math.random() < (reveal ? 0.2 : 0.08)) jx = (Math.random() - 0.5) * (reveal ? 12 : 8);
+    const t0 = v.tilt; if (reveal && Math.random() < 0.15) v.tilt = t0 + (Math.random() - 0.5) * 0.7;
+    drawPerson(reveal ? Object.assign({}, v, { coat: '#0b0b0d', skin: '#aaa89c', hair: '#050505', hat: false }) : v, x + jx, y, s, { water, reveal });
+    v.tilt = t0;
   }
 }
 function drawLobbyRiders(time) {
@@ -731,40 +853,170 @@ function drawCar(time) {
 }
 function drawScare() {
   X.fillStyle = `rgba(0,0,0,${Math.min(1, S.scare * 1.4)})`; X.fillRect(0, 0, W, H);
-  if (S.scare > 0.35) {
-    const cx = W / 2 + (Math.random() - 0.5) * 30, cy = H / 2 + (Math.random() - 0.5) * 30;
-    X.fillStyle = '#c8c2b0'; X.beginPath(); X.ellipse(cx, cy, 230, 290, 0, 0, 7); X.fill();
-    X.fillStyle = '#000'; X.beginPath(); X.ellipse(cx - 75, cy - 50, 42, 60, 0, 0, 7); X.ellipse(cx + 75, cy - 50, 42, 60, 0, 0, 7); X.fill();
-    X.beginPath(); X.ellipse(cx, cy + 130, 120, 110, 0, 0, 7); X.fill();
-    X.fillStyle = '#e8e0c8'; for (let i = 0; i < 12; i++) { const x = cx - 100 + i * 17; X.beginPath(); X.moveTo(x, cy + 50); X.lineTo(x + 8, cy + 95); X.lineTo(x + 16, cy + 50); X.fill(); }
+  if (S.scare > 0.3) {
+    const k = 1 + (1 - S.scare) * 0.5;
+    X.save(); X.translate(W / 2 + (Math.random() - 0.5) * 28, H / 2 + 30 + (Math.random() - 0.5) * 28); X.scale(k, k); X.rotate((Math.random() - 0.5) * 0.07);
+    const g = X.createRadialGradient(-40, -110, 20, 0, -20, 320); g.addColorStop(0, '#d2cdbd'); g.addColorStop(0.55, '#8a8577'); g.addColorStop(1, '#1e1c19');
+    X.fillStyle = g; X.beginPath(); X.moveTo(-140, -210); X.quadraticCurveTo(0, -310, 140, -210); X.quadraticCurveTo(205, -20, 105, 230); X.quadraticCurveTo(0, 300, -105, 230); X.quadraticCurveTo(-205, -20, -140, -210); X.fill();
+    // hollow cheeks
+    X.fillStyle = 'rgba(20,16,12,0.45)'; X.beginPath(); X.ellipse(-105, 60, 30, 70, 0.2, 0, 7); X.ellipse(105, 60, 30, 70, -0.2, 0, 7); X.fill();
+    // sockets and pinprick eyes
+    X.fillStyle = '#000'; X.beginPath(); X.ellipse(-62, -45, 48, 60, 0.18, 0, 7); X.ellipse(62, -45, 48, 60, -0.18, 0, 7); X.fill();
+    X.fillStyle = '#fffbe8'; X.beginPath(); X.arc(-56, -38, 4, 0, 7); X.arc(68, -38, 4, 0, 7); X.fill();
+    // mouth torn wide open
+    X.fillStyle = '#060000'; X.beginPath(); X.moveTo(-130, 60); X.quadraticCurveTo(0, 30, 130, 60); X.quadraticCurveTo(70, 270, 0, 280); X.quadraticCurveTo(-70, 270, -130, 60); X.fill();
+    X.fillStyle = '#d9d0b0';
+    for (let x = -118; x <= 112; x += 14) { const q = 1 - (x / 130) ** 2; const top = 60 - 30 * q * 0.5 * 2 + 15 * q; X.beginPath(); X.moveTo(x, top); X.lineTo(x + 6, top + 26 + 10 * q); X.lineTo(x + 12, top); X.fill(); }
+    for (let x = -80; x <= 70; x += 15) { const y = 260 - (1 - (x / 90) ** 2) * 30; X.beginPath(); X.moveTo(x, y); X.lineTo(x + 7, y - 24); X.lineTo(x + 14, y); X.fill(); }
+    // hair hanging down the sides
+    X.strokeStyle = 'rgba(8,6,4,0.95)'; X.lineWidth = 6;
+    for (let i = 0; i < 30; i++) { const x = -200 + i * 14; if (Math.abs(x) < 90) continue; X.beginPath(); X.moveTo(x * 0.8, -270); X.quadraticCurveTo(x * 1.1, -40, x + ((i % 5) - 2) * 12, 120 + (i * 37) % 160); X.stroke(); }
+    X.restore();
+    X.fillStyle = `rgba(120,0,0,${0.25 * Math.random()})`; X.fillRect(0, 0, W, H);
   }
 }
+function winRects() { return [[FX + 24, 175, 173, 110], [FX + 203, 175, 173, 110]]; }
+function drawSlam(time) {
+  const sl = S.slam; if (!sl.on) return;
+  const a = Math.min(1, sl.t * 10) * Math.max(0, Math.min(1, (1.7 - sl.t) / 0.5));
+  const [wl, wr] = winRects(), fw = sl.side ? wr : wl, hw = sl.side ? wl : wr;
+  X.save(); X.globalAlpha = a;
+  X.beginPath(); X.rect(...fw); X.rect(...hw); X.clip();
+  const cx = fw[0] + fw[2] / 2 + (sl.side ? -10 : 10), cy = fw[1] + fw[3] / 2 + 14, jit = sl.t < 0.3 ? (Math.random() - 0.5) * 6 : 0;
+  // face squashed flat against the glass, lit badly from the car
+  const g = X.createRadialGradient(cx - 14, cy - 30, 4, cx, cy, 95); g.addColorStop(0, '#9c9a8c'); g.addColorStop(0.6, '#5e5c52'); g.addColorStop(1, '#22211d');
+  X.fillStyle = g; X.beginPath(); X.ellipse(cx + jit, cy, 74, 84, 0, 0, 7); X.fill();
+  X.strokeStyle = 'rgba(30,20,20,0.45)'; X.lineWidth = 1.2;
+  for (let i = 0; i < 7; i++) { X.beginPath(); X.moveTo(cx - 50 + i * 16 + jit, cy - 70); X.quadraticCurveTo(cx - 40 + i * 14 + jit, cy - 30, cx - 46 + i * 15 + jit, cy + 10); X.stroke(); }
+  X.fillStyle = 'rgba(200,205,200,0.22)'; X.beginPath(); X.ellipse(cx + jit, cy + 36, 46, 22, 0, 0, 7); X.fill(); // breath fog
+  X.fillStyle = '#030303'; X.beginPath(); X.ellipse(cx - 26 + jit, cy - 18, 19, 14, 0.12, 0, 7); X.ellipse(cx + 26 + jit, cy - 18, 19, 14, -0.12, 0, 7); X.fill();
+  X.fillStyle = 'rgba(255,250,230,0.9)'; X.beginPath(); X.arc(cx - 22 + jit, cy - 17, 1.6, 0, 7); X.arc(cx + 30 + jit, cy - 17, 1.6, 0, 7); X.fill();
+  X.fillStyle = 'rgba(40,36,32,0.8)'; X.beginPath(); X.ellipse(cx + jit, cy + 6, 9, 6, 0, 0, 7); X.fill(); // flattened nose
+  X.fillStyle = '#080000'; X.beginPath(); X.moveTo(cx - 44 + jit, cy + 30); X.quadraticCurveTo(cx + jit, cy + 22, cx + 44 + jit, cy + 30); X.quadraticCurveTo(cx + jit, cy + 58, cx - 44 + jit, cy + 30); X.fill();
+  X.fillStyle = '#b8b098'; for (let x = -38; x <= 34; x += 7) { const q = 1 - (x / 44) ** 2; X.fillRect(cx + x + jit, cy + 27 + 2 * q, 3, 4 + 3 * q); }
+  // long thin fingers spread on the other window
+  [[hw[0] + 52, hw[1] + 78], [hw[0] + 124, hw[1] + 70]].forEach(([hx, hy], i) => {
+    X.fillStyle = 'rgba(200,205,200,0.12)'; X.beginPath(); X.ellipse(hx, hy - 10, 36, 50, 0, 0, 7); X.fill();
+    X.fillStyle = '#5f5d54'; X.beginPath(); X.ellipse(hx, hy + 14, 17, 21, 0, 0, 7); X.fill();
+    X.strokeStyle = '#5f5d54'; X.lineCap = 'round';
+    for (let f = -2; f <= 2; f++) { const ang = f * 0.2 + (i ? 0.05 : -0.05), L = f === -2 ? 30 : 58 - Math.abs(f) * 6; X.lineWidth = 4.5; X.beginPath(); X.moveTo(hx + f * 6, hy); X.quadraticCurveTo(hx + f * 9 + Math.sin(ang) * L * 0.5, hy - L * 0.55, hx + f * 6 + Math.sin(ang) * L, hy - Math.cos(ang) * L); X.stroke(); }
+    X.lineCap = 'butt';
+  });
+  X.restore();
+}
+function drawLetIn(time) {
+  const L = S.letin, t = S.phaseT, k = Math.min(1, t / 2.4);
+  // in the steel of the doors you can see it standing behind you, getting closer
+  X.save(); X.beginPath(); X.rect(FX, FY, FW, FH); X.clip();
+  const cx = VX + 60, base = FY + FH + 30, h = 300 + k * 140, sw = 110 + k * 70;
+  X.globalAlpha = 0.25 + k * 0.4;
+  X.fillStyle = '#030303'; X.beginPath(); X.moveTo(cx - sw * 1.3, base); X.lineTo(cx - sw, base - h * 0.62); X.quadraticCurveTo(cx - sw * 0.6, base - h * 0.74, cx - sw * 0.2, base - h * 0.74); X.lineTo(cx + sw * 0.2, base - h * 0.74); X.quadraticCurveTo(cx + sw * 0.6, base - h * 0.74, cx + sw, base - h * 0.62); X.lineTo(cx + sw * 1.3, base); X.fill();
+  const hx = cx + Math.sin(time * 2.3) * 2, hy = base - h * 0.9, hr = 34 + k * 26;
+  X.filter = 'blur(2px)'; X.globalAlpha = 0.22 + k * 0.5;
+  const fg = X.createLinearGradient(0, hy - hr * 1.3, 0, hy + hr * 1.3); fg.addColorStop(0, '#8c8a80'); fg.addColorStop(0.5, '#5a5850'); fg.addColorStop(1, '#141412');
+  X.fillStyle = fg; X.beginPath(); X.ellipse(hx, hy, hr * 0.62, hr * 1.25, 0.12 * Math.sin(time * 0.7) + 0.2, 0, 7); X.fill();
+  X.fillStyle = '#000'; X.beginPath(); X.ellipse(hx - hr * 0.24, hy - hr * 0.3, hr * 0.15, hr * 0.3, 0.2, 0, 7); X.ellipse(hx + hr * 0.26, hy - hr * 0.26, hr * 0.15, hr * 0.3, 0.2, 0, 7); X.fill();
+  X.beginPath(); X.ellipse(hx + hr * 0.08, hy + hr * (0.5 + k * 0.15), hr * 0.17, hr * (0.25 + k * 0.35), 0.2, 0, 7); X.fill();
+  X.filter = 'none';
+  X.restore();
+  if (L.step >= 1 && L.step < 3 && Math.random() < 0.35) { X.fillStyle = `rgba(0,0,0,${0.5 + Math.random() * 0.4})`; X.fillRect(-200, -200, W + 400, H + 400); }
+}
+function drawStill(time) {
+  const [x, y, s] = proj(VX + 30, 505, 0.9);
+  drawPerson({ coat: '#060606', skin: '#101010', hair: '#030303', scale: 1.08, phase: 0, kind: 'glide' }, x, y, s, { still: true, noShadow: true });
+}
+function drawStillEyes(time) {
+  if (Math.sin(time * 0.9) < -0.92) return; // it blinks
+  const [x, y, s] = proj(VX + 30, 505, 0.9), hy = y - 330 * 1.08 * s * 0.78 - 8 * s * 1.08 - 30 * 1.08 * s * 1.1;
+  X.fillStyle = 'rgba(230,220,180,0.75)'; X.beginPath(); X.arc(x - 10 * s, hy, 1.6, 0, 7); X.arc(x + 10 * s, hy, 1.6, 0, 7); X.fill();
+}
+/* ---------- lighting, camera, grain ---------- */
+const LIGHTS = [0.1, 0.3, 0.52, 0.78];
+function lightOn(i, time) {
+  const z = LIGHTS[i], f = S.floor, night = G.night;
+  if (S.theme === 'lobby') return true;
+  if ((i + f) % 5 === 0 && night >= 2 && Math.sin(time * 13 + i) > 0) return false;
+  if (i === 3 && night >= 4) return false;
+  if (S.empty && S.empty.kind === 'lights' && i >= 4 - S.empty.n) return false;
+  const v = S.visitor;
+  if (v && v.seen && !v.boarded && v.flick && Math.abs(v.z - z) < 0.11) return Math.sin(time * 37 + i * 3) > 0.35 && Math.random() > 0.25;
+  return true;
+}
+const DK = document.createElement('canvas'); DK.width = W; DK.height = H; const DX = DK.getContext('2d');
+function drawDarkness(time) {
+  const lobby = S.theme === 'lobby';
+  const a = lobby ? 0.12 : Math.min(0.9, 0.62 + THEMES[S.theme].amb * 0.3 + (G.night - 1) * 0.045);
+  DX.globalCompositeOperation = 'source-over'; DX.clearRect(0, 0, W, H);
+  // darker the further down the hall
+  const dg = DX.createRadialGradient(VX, VY + 40, 10, VX, VY + 40, 420);
+  dg.addColorStop(0, `rgba(0,0,0,${Math.min(0.97, a + 0.2)})`); dg.addColorStop(1, `rgba(0,0,0,${a})`);
+  DX.fillStyle = dg; DX.fillRect(FX, FY, FW, FH);
+  DX.globalCompositeOperation = 'destination-out';
+  LIGHTS.forEach((z, i) => {
+    if (!lightOn(i, time)) return;
+    const [gx, gy, gs] = proj(VX, FY + FH * 0.62, z + 0.03);
+    const r = 300 * gs, g = DX.createRadialGradient(gx, gy - 30 * gs, 4, gx, gy, r);
+    g.addColorStop(0, 'rgba(0,0,0,0.92)'); g.addColorStop(0.55, 'rgba(0,0,0,0.45)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    DX.fillStyle = g; DX.beginPath(); DX.ellipse(gx, gy, r, r * 1.05, 0, 0, 7); DX.fill();
+  });
+  // the car's own light spilling out of the doors
+  const cg = DX.createRadialGradient(VX, FY + FH + 40, 20, VX, FY + FH + 40, 330);
+  cg.addColorStop(0, 'rgba(0,0,0,0.7)'); cg.addColorStop(1, 'rgba(0,0,0,0)');
+  DX.fillStyle = cg; DX.fillRect(FX, FY, FW, FH);
+  DX.globalCompositeOperation = 'source-over';
+  X.drawImage(DK, 0, 0);
+}
+const GRAIN = [0, 1, 2].map(() => { const c = document.createElement('canvas'); c.width = c.height = 160; const g = c.getContext('2d'); const im = g.createImageData(160, 160); for (let i = 0; i < im.data.length; i += 4) { const v = Math.random() * 255; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = Math.random() < 0.5 ? 60 : 0; } g.putImageData(im, 0, 0); return X.createPattern(c, 'repeat'); });
+function drawGrain(strength) {
+  X.save(); X.globalAlpha = strength; X.globalCompositeOperation = 'overlay';
+  X.translate(Math.random() * 160, Math.random() * 160); X.fillStyle = GRAIN[rand(3)]; X.fillRect(-160, -160, W + 320, H + 320);
+  X.restore();
+  if (Math.random() < 0.04) { X.fillStyle = 'rgba(255,255,255,0.025)'; X.fillRect(0, Math.random() * H, W, 1 + Math.random() * 3); }
+}
+function camera(time) {
+  const d = S ? S.danger || 0 : 0, z = 1.24 + d * 0.05;
+  const bx = Math.sin(time * 0.55) * 3, by = Math.sin(time * 0.8) * 2;
+  X.translate(VX + bx, VY + 10 + by); X.scale(z, z); X.translate(-VX, -VY - 10);
+}
 function draw(time) {
-  if (!S || !G) { drawCar(time); X.fillStyle = '#050505'; X.fillRect(FX, FY, FW, FH); drawDoorsIdle(); return; }
+  X.fillStyle = '#000'; X.fillRect(0, 0, W, H);
+  if (!S || !G) { X.save(); camera(time); drawCar(time); X.fillStyle = '#050505'; X.fillRect(FX, FY, FW, FH); drawDoorsIdle(); X.restore(); drawVignette(0, 0); drawGrain(0.5); return; }
   X.save();
   if (S.shake > 0) X.translate((Math.random() - 0.5) * 18 * S.shake, (Math.random() - 0.5) * 18 * S.shake);
+  camera(time);
   drawCar(time);
   X.save(); X.beginPath(); X.rect(FX, FY, FW, FH); X.clip();
   if (S.phase === 'descend' || S.phase === 'start' || (S.phase === 'bdown' && !S.inB)) drawShaft(time);
   else if (S.inB) drawB(time);
   else {
     drawCorridor(time);
+    if (S.empty && S.empty.kind === 'watcher') drawStill(time);
     if (S.phase === 'lobby' || S.phase === 'choice' || S.phase === 'done') drawLobbyRiders(time);
     else drawVisitor(time);
-    const amb = THEMES[S.theme].amb + (S.theme === 'lobby' ? 0 : (G.night - 1) * 0.04);
-    X.fillStyle = `rgba(0,0,0,${amb})`; X.fillRect(FX, FY, FW, FH);
+    drawDarkness(time);
+    if (S.empty && S.empty.kind === 'watcher') drawStillEyes(time);
     const v = S.visitor;
-    if (v && v.seen && !v.boarded && !v.human && v.z < 0.2 && v.kind !== 'brute' && v.kind !== 'lunger') { X.fillStyle = 'rgba(0,0,0,0.25)'; X.fillRect(FX, FY, FW, FH); }
+    if (v && v.seen && !v.boarded && !v.human && v.z < 0.2 && v.kind !== 'brute' && v.kind !== 'lunger') { X.fillStyle = 'rgba(0,0,0,0.2)'; X.fillRect(FX, FY, FW, FH); }
   }
   X.restore();
   drawDoors(time);
-  if (S.roof) { X.fillStyle = `rgba(0,0,0,${0.35 + Math.random() * 0.1})`; X.fillRect(0, 0, W, H); X.fillStyle = 'rgba(180,170,150,0.5)'; for (let i = 0; i < 30; i++) { const x = (i * 131 + time * 40) % W, y = ((i * 71) + time * 120 * (1 + i % 3)) % H; X.fillRect(x, y, 2, 2); } }
-  if (S.inside && S.phase === 'closing') { X.fillStyle = `rgba(100,0,0,${0.1 + Math.sin(time * 8) * 0.05})`; X.fillRect(0, 0, W, H); }
-  const vg = X.createRadialGradient(W / 2, H / 2, 200, W / 2, H / 2, 560); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, `rgba(0,0,0,${0.5 + G.night * 0.03})`);
-  X.fillStyle = vg; X.fillRect(0, 0, W, H);
-  if (S.red > 0) { X.fillStyle = `rgba(160,0,0,${S.red * 0.4})`; X.fillRect(0, 0, W, H); }
-  if (S.scare > 0) drawScare();
+  if (S.slam) drawSlam(time);
+  if (S.phase === 'letin') drawLetIn(time);
   X.restore();
+  if (S.roof) { X.fillStyle = `rgba(0,0,0,${0.45 + Math.random() * 0.12})`; X.fillRect(0, 0, W, H); X.fillStyle = 'rgba(180,170,150,0.5)'; for (let i = 0; i < 30; i++) { const x = (i * 131 + time * 40) % W, y = ((i * 71) + time * 120 * (1 + i % 3)) % H; X.fillRect(x, y, 2, 2); } }
+  if (S.inside && S.phase === 'closing') { X.fillStyle = `rgba(100,0,0,${0.1 + Math.sin(time * 8) * 0.05})`; X.fillRect(0, 0, W, H); }
+  drawVignette(S.pulse, S.danger);
+  if (S.red > 0) { X.fillStyle = `rgba(160,0,0,${S.red * 0.4})`; X.fillRect(0, 0, W, H); }
+  if (S.black > 0) { X.fillStyle = `rgba(0,0,0,${Math.min(1, S.black)})`; X.fillRect(0, 0, W, H); }
+  if (S.scare > 0) drawScare();
+  drawGrain(0.55 + (S.danger || 0) * 0.3);
+}
+function drawVignette(pulse, d) {
+  const night = G ? G.night : 1;
+  const vg = X.createRadialGradient(W / 2, H / 2, 170 - pulse * 40 - d * 40, W / 2, H / 2, 520);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, `rgba(0,0,0,${Math.min(0.97, 0.6 + night * 0.03 + pulse * 0.15 + d * 0.2)})`);
+  X.fillStyle = vg; X.fillRect(0, 0, W, H);
+  if (pulse > 0 && d > 0.6) { X.fillStyle = `rgba(90,0,0,${pulse * (d - 0.6) * 0.35})`; X.fillRect(0, 0, W, H); }
 }
 function drawDoorsIdle() {
   [[FX, 24, 197], [FX + FW / 2, 3, 176]].forEach(([px, w0, w1]) => { const g = X.createLinearGradient(px, 0, px + 200, 0); g.addColorStop(0, '#5d5a52'); g.addColorStop(0.5, '#8a867c'); g.addColorStop(1, '#4f4c45'); X.beginPath(); X.rect(px, FY, 200, FH); X.rect(px + w0, 175, w1 - w0, 110); X.fillStyle = g; X.fill('evenodd'); });
